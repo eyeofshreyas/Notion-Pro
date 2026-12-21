@@ -16,13 +16,21 @@ const sessionSchema = new Schema<ISession>(
   {
     userId: { type: Schema.Types.ObjectId, required: true },
     familyId: { type: Schema.Types.ObjectId, required: true },
-    refreshTokenHash: { type: String, required: true },
+    refreshTokenHash: { type: String, required: true, select: false },
     revoked: { type: Boolean, required: true, default: false },
     userAgent: { type: String },
     ip: { type: String },
     expiresAt: { type: Date, required: true },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    toJSON: {
+      transform: (_doc, ret: Record<string, unknown>) => {
+        delete ret.refreshTokenHash;
+        return ret;
+      },
+    },
+  }
 );
 
 sessionSchema.index({ userId: 1, familyId: 1 });
