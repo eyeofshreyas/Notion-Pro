@@ -1,5 +1,10 @@
-import { sign, verify } from "jsonwebtoken";
+import jwt from "jsonwebtoken";
 import { createHash, randomBytes } from "crypto";
+
+// jsonwebtoken is CommonJS and doesn't reliably expose named ESM exports
+// under Node's NodeNext resolution — vitest's own transform masked this,
+// but it fails at real runtime, so import the default and destructure.
+const { sign, verify } = jwt;
 
 export function signAccessToken(
   payload: { sub: string },
