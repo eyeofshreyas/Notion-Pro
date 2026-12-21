@@ -20,8 +20,9 @@ const REFRESH_COOKIE_NAME = 'refresh_token';
 // Scoped to /api/v1/auth (not just /refresh) so the cookie also reaches
 // /logout — a browser only attaches a cookie to requests whose path is the
 // same as or nested under the cookie's Path, and /api/v1/auth/logout is a
-// sibling of /api/v1/auth/refresh, not nested under it. Still excludes
-// /login, /register, /me, preserving ADR 0004's blast-radius intent.
+// sibling of /api/v1/auth/refresh, not nested under it. This also means the
+// cookie rides along (unread) on /login, /register, and /me — none of them
+// look at it, so this is a deliberate, accepted widening, not a narrowing.
 const REFRESH_COOKIE_PATH = '/api/v1/auth';
 
 function setRefreshCookie(res: Response, token: string): void {
