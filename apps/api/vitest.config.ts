@@ -4,5 +4,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    env: {
+      JWT_ACCESS_SECRET: 'test-access-secret',
+    },
   },
 });
