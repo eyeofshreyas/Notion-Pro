@@ -124,31 +124,47 @@ export async function refresh(
   meta: { userAgent?: string; ip?: string },
 ): Promise<{ accessToken: string; refreshToken: string }> {
   const hash = hashRefreshToken(rawRefreshToken);
-  const session = await Session.findOne({ refreshTokenHash: hash });
   const now = new Date();
 
-  // Missing or expired first: once a family has been killed by reuse
-  // detection below, every session in it is stamped expired too, so a
-  // second replay against any family member lands here instead of
-  // re-triggering (and re-announcing) reuse detection.
-  if (!session || session.expiresAt <= now) {
-    throw new InvalidSessionError();
-  }
+  // Claim the session atomically: the update only matches a session that's
+  // still unrevoked and unexpired, and MongoDB guarantees only one of any
+  // concurrent calls on the same token can match-and-flip it. Without this,
+  // two near-simultaneous calls with the same rawRefreshToken (a replay
+  // racing the legitimate request, or a client retry) could both pass a
+  // find-then-check read and both rotate, silently defeating reuse
+  // detection. `returnDocument: 'before'` (the default) returns the
+  // pre-update document.
+  const claimed = await Session.findOneAndUpdate(
+    { refreshTokenHash: hash, revoked: false, expiresAt: { $gt: now } },
+    { revoked: true },
+    { returnDocument: 'before' },
+  );
 
-  if (session.revoked) {
-    // This token was already rotated out — someone is replaying it.
-    // Kill the whole family, not just this one request.
-    await Session.updateMany({ familyId: session.familyId }, { revoked: true, expiresAt: now });
+  if (!claimed) {
+    // Either this hash matches no session, it's expired, or another
+    // concurrent call already claimed it first — look at the current state
+    // to tell "missing/expired" from "genuine replay".
+    const existing = await Session.findOne({ refreshTokenHash: hash });
+
+    // Missing or expired first: once a family has been killed by reuse
+    // detection below, every session in it is stamped expired too, so a
+    // second replay against any family member lands here instead of
+    // re-triggering (and re-announcing) reuse detection.
+    if (!existing || existing.expiresAt <= now) {
+      throw new InvalidSessionError();
+    }
+
+    // existing.revoked must be true here — otherwise the atomic claim above
+    // would have succeeded. This token was already rotated out (or just lost
+    // the race to claim it): kill the whole family, not just this request.
+    await Session.updateMany({ familyId: existing.familyId }, { revoked: true, expiresAt: now });
     throw new SessionReuseError();
   }
 
-  session.revoked = true;
-  await session.save();
-
   const { raw, hash: newHash } = generateRefreshToken();
   await Session.create({
-    userId: session.userId,
-    familyId: session.familyId,
+    userId: claimed.userId,
+    familyId: claimed.familyId,
     refreshTokenHash: newHash,
     revoked: false,
     userAgent: meta.userAgent,
@@ -156,7 +172,7 @@ export async function refresh(
     expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
   });
 
-  const accessToken = signAccessToken({ sub: session.userId.toString() }, getAccessSecret());
+  const accessToken = signAccessToken({ sub: claimed.userId.toString() }, getAccessSecret());
   return { accessToken, refreshToken: raw };
 }
 

@@ -4,6 +4,7 @@ import {
   register,
   login,
   refresh,
+  logout,
   EmailTakenError,
   InvalidCredentialsError,
   SessionReuseError,
@@ -57,4 +58,20 @@ test('refresh rotates the session and reuse of the old token revokes the whole f
   await expect(refresh(rt1, {})).rejects.toThrow(SessionReuseError);
   // and the family (including rt2) must now be dead too
   await expect(refresh(rt2, {})).rejects.toThrow(InvalidSessionError);
+});
+
+test('logout revokes the matching session', async () => {
+  await register({ name: 'Ada', email: 'ada@example.com', password: 's3cret-password' });
+  const { refreshToken } = await login(
+    { email: 'ada@example.com', password: 's3cret-password' },
+    {},
+  );
+  await logout(refreshToken);
+  // the session is revoked, so trying to refresh with it is a replay, not a
+  // silent success
+  await expect(refresh(refreshToken, {})).rejects.toThrow(SessionReuseError);
+});
+
+test('logout is a no-op when the token matches no session', async () => {
+  await expect(logout('not-a-real-token')).resolves.toBeUndefined();
 });
