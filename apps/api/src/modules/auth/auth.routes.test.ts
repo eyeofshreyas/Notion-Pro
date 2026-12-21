@@ -167,6 +167,54 @@ test('/refresh with a matching CSRF header rotates the session and returns a new
   expect(typeof refreshRes.body.data.accessToken).toBe('string');
 });
 
+test('the refresh cookie is scoped to /api/v1/auth, not just /api/v1/auth/refresh, so it also reaches /logout', async () => {
+  const app = buildApp();
+  await request(app)
+    .post('/api/v1/auth/register')
+    .send({ name: 'Ada', email: 'ada@example.com', password: 's3cret-password' })
+    .expect(201);
+
+  const loginRes = await request(app)
+    .post('/api/v1/auth/login')
+    .send({ email: 'ada@example.com', password: 's3cret-password' })
+    .expect(200);
+
+  const setCookie = loginRes.headers['set-cookie'] as unknown as string[];
+  const refreshCookieHeader = setCookie.find((c) => c.startsWith('refresh_token='));
+  expect(refreshCookieHeader).toContain('Path=/api/v1/auth');
+  expect(refreshCookieHeader).not.toContain('Path=/api/v1/auth/refresh');
+});
+
+test('register rejects a malformed body with 400, not a 500', async () => {
+  const app = buildApp();
+  const res = await request(app)
+    .post('/api/v1/auth/register')
+    .send({ name: 'Ada', email: 'not-an-email', password: 'short' })
+    .expect(400);
+
+  expect(res.body.success).toBe(false);
+});
+
+test('register rejects a NoSQL-injection-shaped email instead of passing an object to the query layer', async () => {
+  const app = buildApp();
+  const res = await request(app)
+    .post('/api/v1/auth/register')
+    .send({ name: 'Ada', email: { $gt: '' }, password: 's3cret-password' })
+    .expect(400);
+
+  expect(res.body.success).toBe(false);
+});
+
+test('login rejects a NoSQL-injection-shaped email with 400', async () => {
+  const app = buildApp();
+  const res = await request(app)
+    .post('/api/v1/auth/login')
+    .send({ email: { $gt: '' }, password: 'whatever' })
+    .expect(400);
+
+  expect(res.body.success).toBe(false);
+});
+
 test('/logout without the CSRF header returns 403', async () => {
   const app = buildApp();
   await request(app)

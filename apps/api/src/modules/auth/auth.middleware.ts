@@ -1,15 +1,10 @@
 import type { RequestHandler, Response } from 'express';
 import type { ApiResponse } from '@notion-pro/shared-types';
 import { verifyAccessToken } from './tokens.js';
+import { getAccessSecret } from '../../config/env.js';
 
 // Request.userId is declared in ../../types/express.d.ts, picked up
 // automatically by tsconfig's "include": ["src"] — no import needed.
-
-function getAccessSecret(): string {
-  const secret = process.env.JWT_ACCESS_SECRET;
-  if (!secret) throw new Error('JWT_ACCESS_SECRET is not set');
-  return secret;
-}
 
 function unauthorized(res: Response): void {
   const response: ApiResponse<never> = {

@@ -3,6 +3,7 @@ import { User } from './user.model.js';
 import { Session } from './session.model.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { signAccessToken, generateRefreshToken, hashRefreshToken } from './tokens.js';
+import { getAccessSecret } from '../../config/env.js';
 
 export interface UserDTO {
   id: string;
@@ -40,12 +41,6 @@ export class InvalidSessionError extends Error {
 }
 
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
-
-function getAccessSecret(): string {
-  const secret = process.env.JWT_ACCESS_SECRET;
-  if (!secret) throw new Error('JWT_ACCESS_SECRET is not set');
-  return secret;
-}
 
 function toUserDTO(user: {
   _id: Types.ObjectId;

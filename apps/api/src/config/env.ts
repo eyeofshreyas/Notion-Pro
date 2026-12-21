@@ -24,3 +24,13 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   }
   return result.data;
 }
+
+// Shared by auth.service.ts and auth.middleware.ts — both need the access
+// token secret but neither holds a loaded AppEnv, so this reads process.env
+// directly (same shape as loadEnv, just for the one field callers need without
+// validating the whole environment).
+export function getAccessSecret(source: NodeJS.ProcessEnv = process.env): string {
+  const secret = source.JWT_ACCESS_SECRET;
+  if (!secret) throw new Error('JWT_ACCESS_SECRET is not set');
+  return secret;
+}

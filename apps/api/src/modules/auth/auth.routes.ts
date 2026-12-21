@@ -1,4 +1,5 @@
 import { Router, type Response } from 'express';
+import { z } from 'zod';
 import type { ApiResponse } from '@notion-pro/shared-types';
 import {
   register,
@@ -16,7 +17,12 @@ import { requireCsrfHeader, issueCsrfCookie } from './csrf.js';
 import { authRateLimiter } from '../../middleware/rateLimit.js';
 
 const REFRESH_COOKIE_NAME = 'refresh_token';
-const REFRESH_COOKIE_PATH = '/api/v1/auth/refresh';
+// Scoped to /api/v1/auth (not just /refresh) so the cookie also reaches
+// /logout — a browser only attaches a cookie to requests whose path is the
+// same as or nested under the cookie's Path, and /api/v1/auth/logout is a
+// sibling of /api/v1/auth/refresh, not nested under it. Still excludes
+// /login, /register, /me, preserving ADR 0004's blast-radius intent.
+const REFRESH_COOKIE_PATH = '/api/v1/auth';
 
 function setRefreshCookie(res: Response, token: string): void {
   res.cookie(REFRESH_COOKIE_NAME, token, {
@@ -41,12 +47,36 @@ function fail(res: Response, status: number, message: string, code: string): voi
   res.status(status).json(response);
 }
 
+// `.strict()` on top of type checks means a crafted value like
+// `{ email: { $gt: "" } }` fails validation instead of ever reaching a
+// Mongoose query as an operator object — NoSQL-injection-shaped input is
+// rejected at the boundary, not relied on to be handled correctly downstream.
+const registerSchema = z
+  .object({
+    name: z.string().min(1),
+    email: z.string().email(),
+    password: z.string().min(8),
+  })
+  .strict();
+
+const loginSchema = z
+  .object({
+    email: z.string().email(),
+    password: z.string().min(1),
+  })
+  .strict();
+
 export const authRouter = Router();
 
 authRouter.post('/register', authRateLimiter, async (req, res, next) => {
+  const parsed = registerSchema.safeParse(req.body);
+  if (!parsed.success) {
+    fail(res, 400, 'Invalid registration details', 'VALIDATION_ERROR');
+    return;
+  }
+
   try {
-    const { name, email, password } = req.body ?? {};
-    const { user } = await register({ name, email, password });
+    const { user } = await register(parsed.data);
     ok(res, 201, user);
   } catch (err) {
     if (err instanceof EmailTakenError) {
@@ -58,8 +88,14 @@ authRouter.post('/register', authRateLimiter, async (req, res, next) => {
 });
 
 authRouter.post('/login', authRateLimiter, async (req, res, next) => {
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    fail(res, 400, 'Invalid login details', 'VALIDATION_ERROR');
+    return;
+  }
+
   try {
-    const { email, password } = req.body ?? {};
+    const { email, password } = parsed.data;
     const meta = { userAgent: req.get('user-agent'), ip: req.ip };
     const { accessToken, refreshToken, user } = await login({ email, password }, meta);
 
