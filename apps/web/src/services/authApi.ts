@@ -38,11 +38,16 @@ export const authApi = apiClient.injectEndpoints({
       query: (body) => ({ url: '/auth/login', method: 'POST', body }),
       transformResponse: (response: ApiResponse<LoginResponse>) => unwrap(response),
       async onQueryStarted(_args, { dispatch, queryFulfilled }) {
-        const { data } = await queryFulfilled;
-        dispatch(setCredentials({ accessToken: data.accessToken, user: data.user }));
-        // Drop any cached query results from a previous account so none of
-        // them survive an account switch.
-        dispatch(apiClient.util.resetApiState());
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(setCredentials({ accessToken: data.accessToken, user: data.user }));
+          // Drop any cached query results from a previous account so none of
+          // them survive an account switch.
+          dispatch(apiClient.util.resetApiState());
+        } catch {
+          // Caller handles the failure via the mutation's own `error`/`.unwrap()` —
+          // this just keeps a failed login from surfacing as an unhandled rejection.
+        }
       },
     }),
     logout: builder.mutation<null, void>({

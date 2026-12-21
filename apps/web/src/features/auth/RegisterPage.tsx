@@ -9,22 +9,33 @@ export function RegisterPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [signInError, setSignInError] = useState<string | null>(null);
   const [register, { isLoading: isRegistering, error }] = useRegisterMutation();
   const [login, { isLoading: isLoggingIn }] = useLoginMutation();
   const navigate = useNavigate();
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    setSignInError(null);
+
     try {
       await register({ name, email, password }).unwrap();
-      // Registration alone doesn't establish a session (no setCredentials
-      // dispatch in authApi) — log in with the same credentials right after
-      // so the "/" redirect below actually lands past ProtectedRoute instead
-      // of bouncing straight back to /login.
+    } catch {
+      // `error` from the register mutation already carries the failure for the UI below.
+      return;
+    }
+
+    // Registration alone doesn't establish a session (no setCredentials
+    // dispatch in authApi) — log in with the same credentials right after
+    // so the "/" redirect below actually lands past ProtectedRoute instead
+    // of bouncing straight back to /login. The account now exists even if
+    // this call fails, so that failure needs its own message rather than
+    // silently leaving the user on this page with no feedback.
+    try {
       await login({ email, password }).unwrap();
       navigate('/');
     } catch {
-      // `error` from the register mutation already carries the failure for the UI below.
+      setSignInError('Account created, but automatic sign-in failed — please log in.');
     }
   }
 
@@ -75,6 +86,8 @@ export function RegisterPage() {
         {error && (
           <p className="mb-4 text-sm text-red-600">Could not create your account. Try again.</p>
         )}
+
+        {signInError && <p className="mb-4 text-sm text-red-600">{signInError}</p>}
 
         <Button type="submit" className="w-full" disabled={isRegistering || isLoggingIn}>
           {isRegistering || isLoggingIn ? 'Creating account…' : 'Create account'}
