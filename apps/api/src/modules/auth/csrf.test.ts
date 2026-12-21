@@ -9,7 +9,7 @@ describe("csrf", () => {
     const app = express()
       .use(cookieParser())
       .get("/x", requireCsrfHeader(), (_req, res) => res.sendStatus(200));
-    const res = await request(app).get("/x").set("Cookie", "csrf_token=abc123");
+    const res = await request(app).get("/x").set("Cookie", "__Host-csrf_token=abc123");
     expect(res.status).toBe(403);
   });
 
@@ -19,7 +19,7 @@ describe("csrf", () => {
       .get("/x", requireCsrfHeader(), (_req, res) => res.sendStatus(200));
     const res = await request(app)
       .get("/x")
-      .set("Cookie", "csrf_token=abc123")
+      .set("Cookie", "__Host-csrf_token=abc123")
       .set("X-CSRF-Token", "wrong");
     expect(res.status).toBe(403);
   });
@@ -30,7 +30,7 @@ describe("csrf", () => {
       .get("/x", requireCsrfHeader(), (_req, res) => res.sendStatus(200));
     const res = await request(app)
       .get("/x")
-      .set("Cookie", "csrf_token=abc123")
+      .set("Cookie", "__Host-csrf_token=abc123")
       .set("X-CSRF-Token", "abc123");
     expect(res.status).toBe(200);
   });
