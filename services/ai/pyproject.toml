@@ -1,0 +1,35 @@
+[project]
+name = "ai-service"
+version = "0.1.0"
+description = "Internal AI service (RAG, embeddings, chat) for the knowledge app"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "pydantic-settings>=2.5",
+    "uvicorn>=0.32",
+    "httpx2>=2.13",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.7",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.ruff.lint]
+# "B" (flake8-bugbear) and "BLE" (flake8-blind-except) are separate rule
+# namespaces in ruff despite the shared letter — both are selected here so
+# the `# noqa: BLE001` in health.py suppresses a rule that's actually on.
+select = ["E", "F", "B", "BLE", "I"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependency-injection pattern relies on calling Depends() in a
+# parameter default, which is otherwise a legitimate bug for mutable defaults.
+extend-immutable-calls = ["fastapi.Depends"]
