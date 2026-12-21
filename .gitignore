@@ -3,6 +3,7 @@ plan.md
 .worktrees/
 
 node_modules/
+node_modules.stale/
 dist/
 .venv/
 __pycache__/
