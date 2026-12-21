@@ -26,9 +26,20 @@ export function createServer(env: AppEnv, checks: HealthCheck[]): Express {
   // of the ApiResponse envelope every other response uses. 4-arg signature
   // is load-bearing — Express only treats a handler as an error handler
   // when it declares exactly 4 parameters.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    console.error(err);
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    // Express delegates to its own default handler once headers are already
+    // sent — writing again here would throw ERR_HTTP_HEADERS_SENT.
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    // Log only a safe projection — plan.md's "avoid logging passwords,
+    // tokens, document contents... by default" rules out console.error(err)
+    // on the raw error, which could echo request data (e.g. a validation
+    // error's offending value).
+    const safeError =
+      err instanceof Error ? { name: err.name, message: err.message } : { value: String(err) };
+    console.error('[unhandled error]', safeError);
     fail(res, 500, 'Internal server error', 'INTERNAL_ERROR');
   });
 
