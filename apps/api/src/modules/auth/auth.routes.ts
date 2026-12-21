@@ -1,6 +1,6 @@
 import { Router, type Response } from 'express';
 import { z } from 'zod';
-import type { ApiResponse } from '@notion-pro/shared-types';
+import { ok, fail } from '../../lib/apiResponse.js';
 import {
   register,
   login,
@@ -36,16 +36,6 @@ function setRefreshCookie(res: Response, token: string): void {
 
 function clearRefreshCookie(res: Response): void {
   res.clearCookie(REFRESH_COOKIE_NAME, { path: REFRESH_COOKIE_PATH });
-}
-
-function ok<T>(res: Response, status: number, data: T): void {
-  const response: ApiResponse<T> = { success: true, data };
-  res.status(status).json(response);
-}
-
-function fail(res: Response, status: number, message: string, code: string): void {
-  const response: ApiResponse<never> = { success: false, error: { message, code } };
-  res.status(status).json(response);
 }
 
 // `.strict()` on top of type checks means a crafted value like

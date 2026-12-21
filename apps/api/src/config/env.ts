@@ -3,6 +3,7 @@ import { z } from 'zod';
 const envSchema = z.object({
   NODE_ENV: z.string(),
   PORT: z.coerce.number(),
+  WEB_ORIGIN: z.string().default('http://localhost:5173'),
   MONGODB_URI: z.string(),
   REDIS_URL: z.string(),
   QDRANT_URL: z.string(),
