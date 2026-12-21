@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from 'zod';
 
 const envSchema = z.object({
   NODE_ENV: z.string(),
@@ -17,8 +17,10 @@ export type AppEnv = z.infer<typeof envSchema>;
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   const result = envSchema.safeParse(source);
   if (!result.success) {
-    const missing = [...new Set(result.error.issues.map((issue) => issue.path.join(".")))];
-    throw new Error(`Invalid environment configuration — missing or invalid: ${missing.join(", ")}`);
+    const missing = [...new Set(result.error.issues.map((issue) => issue.path.join('.')))];
+    throw new Error(
+      `Invalid environment configuration — missing or invalid: ${missing.join(', ')}`,
+    );
   }
   return result.data;
 }
