@@ -1,6 +1,6 @@
-import { Worker } from "bullmq";
-import { Redis } from "ioredis";
-import type { AppEnv } from "../config/env";
+import { Worker } from 'bullmq';
+import { Redis } from 'ioredis';
+import type { AppEnv } from '../config/env.js';
 
 export function createWorker(env: AppEnv): Worker {
   // BullMQ requires maxRetriesPerRequest: null on a Worker's connection.
@@ -9,7 +9,7 @@ export function createWorker(env: AppEnv): Worker {
   // index, and TLS scheme.
   const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
   const worker = new Worker(
-    "phase1-noop",
+    'phase1-noop',
     async () => {
       // no real job logic until Phase 4
     },
@@ -18,6 +18,6 @@ export function createWorker(env: AppEnv): Worker {
   // BullMQ treats a connection we constructed ourselves as "shared" and
   // deliberately leaves it open on worker.close() — without this, the
   // process never exits on SIGTERM.
-  worker.on("closed", () => connection.disconnect());
+  worker.on('closed', () => connection.disconnect());
   return worker;
 }

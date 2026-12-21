@@ -1,8 +1,8 @@
-import { Redis } from "ioredis";
-import mongoose from "mongoose";
-import { loadEnv } from "./config/env";
-import type { HealthCheck } from "./health/health.service";
-import { createServer } from "./server";
+import { Redis } from 'ioredis';
+import mongoose from 'mongoose';
+import { loadEnv } from './config/env.js';
+import type { HealthCheck } from './health/health.service.js';
+import { createServer } from './server.js';
 
 const env = loadEnv(process.env);
 
@@ -11,7 +11,7 @@ mongoose.connect(env.MONGODB_URI).catch(() => {
 });
 
 const redis = new Redis(env.REDIS_URL, { lazyConnect: true, retryStrategy: () => null });
-redis.on("error", () => {
+redis.on('error', () => {
   // connection errors surface through the health check's ping instead
 });
 redis.connect().catch(() => {
@@ -20,14 +20,14 @@ redis.connect().catch(() => {
 
 const checks: HealthCheck[] = [
   {
-    name: "mongo",
+    name: 'mongo',
     check: async () => {
-      if (!mongoose.connection.db) throw new Error("mongo not connected");
+      if (!mongoose.connection.db) throw new Error('mongo not connected');
       await mongoose.connection.db.admin().ping();
     },
   },
   {
-    name: "redis",
+    name: 'redis',
     check: async () => {
       await redis.ping();
     },

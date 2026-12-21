@@ -1,7 +1,7 @@
-import { loadEnv } from "./config/env";
-import { createWorker } from "./jobs/worker";
+import { loadEnv } from './config/env.js';
+import { createWorker } from './jobs/worker.js';
 
 const worker = createWorker(loadEnv(process.env));
-console.log("worker listening on phase1-noop queue");
+console.log('worker listening on phase1-noop queue');
 
-process.on("SIGTERM", () => worker.close());
+process.on('SIGTERM', () => worker.close());
