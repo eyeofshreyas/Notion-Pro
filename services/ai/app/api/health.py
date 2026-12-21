@@ -16,7 +16,7 @@ def health(client: httpx2.Client = Depends(get_qdrant_client)):
     try:
         client.get("/collections").raise_for_status()
         return {"status": "ok"}
-    except Exception:
+    except Exception:  # noqa: BLE001 - health check must degrade, never raise
         return JSONResponse(
             status_code=503,
             content={"status": "degraded", "checks": {"qdrant": "error"}},

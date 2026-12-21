@@ -13,6 +13,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.3",
+    "ruff>=0.7",
 ]
 
 [build-system]
@@ -21,3 +22,8 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["app*"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependency-injection pattern relies on calling Depends() in a
+# parameter default, which is otherwise a legitimate bug for mutable defaults.
+extend-immutable-calls = ["fastapi.Depends"]
