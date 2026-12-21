@@ -10,17 +10,110 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 
+// Each row gets its own update/delete mutation hook instances (instead of
+// one shared pair up in WorkspacesPage) so RTK Query's own isLoading/error
+// state is naturally per-row — no hand-rolled "which id is busy" tracking,
+// and a double-click on one row's Delete can't race a second DELETE for the
+// same id while the first is still in flight.
+function WorkspaceRow({
+  workspace,
+  onChanged,
+}: {
+  workspace: WorkspaceDTO;
+  onChanged: () => Promise<unknown>;
+}) {
+  const [updateWorkspace, { isLoading: isRenaming, error: renameError }] =
+    useUpdateWorkspaceMutation();
+  const [deleteWorkspace, { isLoading: isDeleting, error: deleteError }] =
+    useDeleteWorkspaceMutation();
+
+  const [isEditing, setIsEditing] = useState(false);
+  const [editingName, setEditingName] = useState(workspace.name);
+
+  function startRename() {
+    setEditingName(workspace.name);
+    setIsEditing(true);
+  }
+
+  async function handleRename(event: FormEvent) {
+    event.preventDefault();
+    try {
+      await updateWorkspace({ id: workspace.id, name: editingName }).unwrap();
+      await onChanged();
+      setIsEditing(false);
+    } catch {
+      // Leave the row in edit mode so the user can retry or cancel;
+      // `renameError` below surfaces the failure.
+    }
+  }
+
+  async function handleDelete() {
+    try {
+      await deleteWorkspace(workspace.id).unwrap();
+      await onChanged();
+    } catch {
+      // `deleteError` below surfaces the failure instead of failing silently.
+    }
+  }
+
+  return (
+    <li className="flex flex-col gap-2 rounded-card border border-border bg-surface p-4">
+      {isEditing ? (
+        <form className="flex items-center gap-2" onSubmit={handleRename}>
+          <Input
+            aria-label={`Rename ${workspace.name}`}
+            value={editingName}
+            onChange={(event) => setEditingName(event.target.value)}
+            autoFocus
+          />
+          <Button type="submit" size="sm" disabled={isRenaming}>
+            {isRenaming ? 'Saving…' : 'Save'}
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setIsEditing(false)}>
+            Cancel
+          </Button>
+        </form>
+      ) : (
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <p className="font-medium text-text">{workspace.name}</p>
+            {workspace.description && (
+              <p className="text-sm text-text-muted">{workspace.description}</p>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={startRename}>
+              Rename
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={isDeleting}
+              onClick={() => void handleDelete()}
+            >
+              {isDeleting ? 'Deleting…' : 'Delete'}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {renameError && (
+        <p className="text-sm text-red-600">Could not rename workspace. Try again.</p>
+      )}
+      {deleteError && (
+        <p className="text-sm text-red-600">Could not delete workspace. Try again.</p>
+      )}
+    </li>
+  );
+}
+
 export function WorkspacesPage() {
   const { data, isLoading, refetch } = useListWorkspacesQuery();
   const [createWorkspace, { isLoading: isCreating, error: createError }] =
     useCreateWorkspaceMutation();
-  const [updateWorkspace, { isLoading: isRenaming }] = useUpdateWorkspaceMutation();
-  const [deleteWorkspace] = useDeleteWorkspaceMutation();
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editingName, setEditingName] = useState('');
 
   async function handleCreate(event: FormEvent) {
     event.preventDefault();
@@ -35,27 +128,6 @@ export function WorkspacesPage() {
     } catch {
       // `createError` below already carries the failure for the UI.
     }
-  }
-
-  function startRename(workspace: WorkspaceDTO) {
-    setEditingId(workspace.id);
-    setEditingName(workspace.name);
-  }
-
-  async function handleRename(event: FormEvent, id: string) {
-    event.preventDefault();
-    try {
-      await updateWorkspace({ id, name: editingName }).unwrap();
-      await refetch();
-      setEditingId(null);
-    } catch {
-      // Leave the row in edit mode so the user can retry or cancel.
-    }
-  }
-
-  async function handleDelete(id: string) {
-    await deleteWorkspace(id).unwrap();
-    await refetch();
   }
 
   return (
@@ -103,56 +175,7 @@ export function WorkspacesPage() {
 
         <ul className="flex flex-col gap-3">
           {data?.items.map((workspace) => (
-            <li
-              key={workspace.id}
-              className="flex items-center justify-between gap-4 rounded-card border border-border bg-surface p-4"
-            >
-              {editingId === workspace.id ? (
-                <form
-                  className="flex flex-1 items-center gap-2"
-                  onSubmit={(event) => handleRename(event, workspace.id)}
-                >
-                  <Input
-                    aria-label={`Rename ${workspace.name}`}
-                    value={editingName}
-                    onChange={(event) => setEditingName(event.target.value)}
-                    autoFocus
-                  />
-                  <Button type="submit" size="sm" disabled={isRenaming}>
-                    Save
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setEditingId(null)}
-                  >
-                    Cancel
-                  </Button>
-                </form>
-              ) : (
-                <>
-                  <div>
-                    <p className="font-medium text-text">{workspace.name}</p>
-                    {workspace.description && (
-                      <p className="text-sm text-text-muted">{workspace.description}</p>
-                    )}
-                  </div>
-                  <div className="flex gap-2">
-                    <Button variant="outline" size="sm" onClick={() => startRename(workspace)}>
-                      Rename
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => void handleDelete(workspace.id)}
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </>
-              )}
-            </li>
+            <WorkspaceRow key={workspace.id} workspace={workspace} onChanged={refetch} />
           ))}
         </ul>
       </div>
