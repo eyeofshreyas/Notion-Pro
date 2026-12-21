@@ -7,8 +7,9 @@ from app.core.config import get_settings
 router = APIRouter()
 
 
-def get_qdrant_client() -> httpx2.Client:
-    return httpx2.Client(base_url=get_settings().qdrant_url, timeout=2.0)
+def get_qdrant_client():
+    with httpx2.Client(base_url=get_settings().qdrant_url, timeout=2.0) as client:
+        yield client
 
 
 @router.get("/health")
