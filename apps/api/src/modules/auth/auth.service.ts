@@ -71,6 +71,11 @@ function getDummyHash(): Promise<string> {
   return dummyHash;
 }
 
+export async function getUserById(userId: string): Promise<UserDTO | null> {
+  const user = await User.findById(userId).catch(() => null);
+  return user ? toUserDTO(user) : null;
+}
+
 export async function register(input: {
   name: string;
   email: string;
