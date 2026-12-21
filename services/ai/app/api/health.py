@@ -1,4 +1,4 @@
-import httpx2
+import httpx
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
@@ -7,12 +7,12 @@ from app.core.config import get_settings
 router = APIRouter()
 
 
-def get_qdrant_client() -> httpx2.Client:
-    return httpx2.Client(base_url=get_settings().qdrant_url, timeout=2.0)
+def get_qdrant_client() -> httpx.Client:
+    return httpx.Client(base_url=get_settings().qdrant_url, timeout=2.0)
 
 
 @router.get("/health")
-def health(client: httpx2.Client = Depends(get_qdrant_client)):
+def health(client: httpx.Client = Depends(get_qdrant_client)):
     try:
         client.get("/collections").raise_for_status()
         return {"status": "ok"}
