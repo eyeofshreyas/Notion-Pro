@@ -1,6 +1,6 @@
 import type { ApiResponse } from '@notion-pro/shared-types';
 import { apiClient, readCsrfToken } from './apiClient';
-import { setCredentials, type UserDTO } from '../store/authSlice';
+import { setCredentials, clearCredentials, type UserDTO } from '../store/authSlice';
 
 interface RegisterRequest {
   name: string;
@@ -40,6 +40,9 @@ export const authApi = apiClient.injectEndpoints({
       async onQueryStarted(_args, { dispatch, queryFulfilled }) {
         const { data } = await queryFulfilled;
         dispatch(setCredentials({ accessToken: data.accessToken, user: data.user }));
+        // Drop any cached query results from a previous account so none of
+        // them survive an account switch.
+        dispatch(apiClient.util.resetApiState());
       },
     }),
     logout: builder.mutation<null, void>({
@@ -49,6 +52,19 @@ export const authApi = apiClient.injectEndpoints({
         headers: { 'X-CSRF-Token': readCsrfToken() ?? '' },
       }),
       transformResponse: (response: ApiResponse<null>) => unwrap(response),
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+        } catch {
+          // Server call failed — fall through to the finally below anyway.
+        } finally {
+          // Clear local state even if the server call itself failed — the
+          // user clicked logout, so the UI shouldn't keep showing them as
+          // authenticated (or serving cached data for their account) either way.
+          dispatch(clearCredentials());
+          dispatch(apiClient.util.resetApiState());
+        }
+      },
     }),
     getMe: builder.query<UserDTO, void>({
       query: () => '/auth/me',

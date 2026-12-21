@@ -5,9 +5,17 @@ import {
   type FetchArgs,
   type FetchBaseQueryError,
 } from '@reduxjs/toolkit/query/react';
+import { Mutex } from 'async-mutex';
 import type { ApiResponse } from '@notion-pro/shared-types';
 import type { RootState } from '../store/store';
 import { setCredentials, clearCredentials, selectAccessToken, selectCurrentUser } from '../store/authSlice';
+
+// Two requests 401-ing close together must not each independently call
+// /auth/refresh with the same (not-yet-rotated) refresh cookie — the backend
+// treats a second concurrent claim on one refresh token as replay and
+// revokes the whole session family. This mutex makes concurrent 401s share
+// a single in-flight refresh instead (RTK Query's own documented pattern).
+const mutex = new Mutex();
 
 const CSRF_COOKIE_NAME = '__Host-csrf_token';
 
@@ -40,30 +48,46 @@ export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, Fetch
   api,
   extraOptions,
 ) => {
+  // If a refresh is already in flight (from another request that 401'd
+  // first), wait for it before even trying the original request's result.
+  await mutex.waitForUnlock();
   let result = await rawBaseQuery(args, api, extraOptions);
 
   if (result.error?.status === 401) {
-    const csrfToken = readCsrfToken();
-    const refreshResult = await rawBaseQuery(
-      {
-        url: '/auth/refresh',
-        method: 'POST',
-        headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : undefined,
-      },
-      api,
-      extraOptions,
-    );
+    if (!mutex.isLocked()) {
+      const release = await mutex.acquire();
+      try {
+        const csrfToken = readCsrfToken();
+        const refreshResult = await rawBaseQuery(
+          {
+            url: '/auth/refresh',
+            method: 'POST',
+            headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : undefined,
+          },
+          api,
+          extraOptions,
+        );
 
-    const refreshBody = refreshResult.data as ApiResponse<{ accessToken: string }> | undefined;
+        const refreshBody = refreshResult.data as ApiResponse<{ accessToken: string }> | undefined;
 
-    if (refreshBody?.success) {
-      // Refresh only returns a new accessToken, not the user — keep whatever
-      // user is already in state rather than clobbering it.
-      const currentUser = selectCurrentUser(api.getState() as RootState);
-      api.dispatch(setCredentials({ accessToken: refreshBody.data.accessToken, user: currentUser }));
-      result = await rawBaseQuery(args, api, extraOptions);
+        if (refreshBody?.success) {
+          // Refresh only returns a new accessToken, not the user — keep
+          // whatever user is already in state rather than clobbering it.
+          const currentUser = selectCurrentUser(api.getState() as RootState);
+          api.dispatch(setCredentials({ accessToken: refreshBody.data.accessToken, user: currentUser }));
+          result = await rawBaseQuery(args, api, extraOptions);
+        } else {
+          api.dispatch(clearCredentials());
+        }
+      } finally {
+        release();
+      }
     } else {
-      api.dispatch(clearCredentials());
+      // Someone else is already refreshing — wait for them to finish, then
+      // retry with whatever token (or lack of one) that left us with,
+      // instead of also calling /auth/refresh ourselves.
+      await mutex.waitForUnlock();
+      result = await rawBaseQuery(args, api, extraOptions);
     }
   }
 
