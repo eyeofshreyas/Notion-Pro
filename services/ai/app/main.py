@@ -1,0 +1,16 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.api import health
+from app.core.config import get_settings
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    get_settings()  # fail fast if required env vars are missing/invalid
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+app.include_router(health.router)
