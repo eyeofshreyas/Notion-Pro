@@ -57,15 +57,19 @@ def ingest_document(
         upsert_chunks(document_id, owner_id, workspace_id, title, chunks, vectors)
     except httpx2.HTTPStatusError as exc:
         status_code = exc.response.status_code
-        # A deterministic 4xx from OpenAI/Qdrant (bad API key, bad model,
-        # malformed request, ...) will never succeed no matter how many
-        # times the Node worker retries it - surface it as the same
-        # terminal-failure signal ExtractionError already uses. 408/429 are
-        # excluded because those ARE worth retrying. Anything else (5xx,
-        # 408, 429, or a non-HTTPStatusError failure entirely) propagates
-        # unhandled so the worker's retry policy still treats it as
-        # transient.
-        if 400 <= status_code < 500 and status_code not in (408, 429):
+        # Only a status that means "this request's content is the problem"
+        # is a genuinely terminal failure - retrying the same document would
+        # hit the same error no matter how many times the Node worker tries.
+        # 401/403/404 look like 4xx too but are deployment/config problems
+        # (a bad or rotated OPENAI_API_KEY, a wrong OPENAI_EMBEDDING_MODEL
+        # name, ...) that WILL eventually succeed once an operator fixes the
+        # config - misclassifying them as terminal would permanently fail
+        # every document uploaded during a bad-config window. 408/429 are
+        # also excluded because those are worth retrying. Everything else
+        # (401, 403, 404, 408, 429, 5xx, or a non-HTTPStatusError failure
+        # entirely) propagates unhandled so the worker's retry policy still
+        # treats it as transient.
+        if status_code in (400, 413, 422):
             raise HTTPException(
                 status_code=422, detail="Failed to embed or store document vectors"
             ) from exc

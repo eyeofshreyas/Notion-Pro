@@ -194,6 +194,50 @@ def test_ingest_maps_a_deterministic_4xx_from_upsert_chunks_to_422(mocker):
     assert response.status_code == 422
 
 
+def test_ingest_lets_a_401_from_embed_texts_propagate_unhandled(mocker):
+    # A bad/rotated/missing OPENAI_API_KEY is a deployment problem, not a
+    # problem with this specific document - it must hit the worker's retry
+    # path (unhandled here), not get permanently marked failed via a 422.
+    mocker.patch(
+        "app.api.documents.embed_texts", side_effect=_http_status_error(401)
+    )
+    with pytest.raises(httpx2.HTTPStatusError):
+        client.post(
+            "/internal/documents/ingest",
+            headers={"X-Internal-Secret": settings.internal_service_secret},
+            files={"file": ("a.txt", b"hello", "text/plain")},
+            data={
+                "document_id": "d1",
+                "owner_id": "u1",
+                "workspace_id": "w1",
+                "mime_type": "text/plain",
+                "title": "A",
+            },
+        )
+
+
+def test_ingest_lets_a_404_from_upsert_chunks_propagate_unhandled(mocker):
+    # A wrong OPENAI_EMBEDDING_MODEL or similar config typo can surface as a
+    # 404 from the embed/upsert call - also a deployment problem, not a
+    # terminal per-document failure.
+    mocker.patch(
+        "app.api.documents.upsert_chunks", side_effect=_http_status_error(404)
+    )
+    with pytest.raises(httpx2.HTTPStatusError):
+        client.post(
+            "/internal/documents/ingest",
+            headers={"X-Internal-Secret": settings.internal_service_secret},
+            files={"file": ("a.txt", b"hello", "text/plain")},
+            data={
+                "document_id": "d1",
+                "owner_id": "u1",
+                "workspace_id": "w1",
+                "mime_type": "text/plain",
+                "title": "A",
+            },
+        )
+
+
 def test_ingest_lets_a_429_from_embed_texts_propagate_unhandled(mocker):
     # 429 (rate limited) is legitimately worth retrying, so it must NOT be
     # remapped to a 422 terminal failure - TestClient re-raises an unhandled
