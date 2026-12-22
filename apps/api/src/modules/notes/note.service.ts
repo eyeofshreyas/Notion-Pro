@@ -123,7 +123,7 @@ export async function createNote(
 ): Promise<NoteDTO> {
   const workspace = await getWorkspace(ownerId, input.workspaceId);
 
-  if (input.parentId) {
+  if (input.parentId !== undefined && input.parentId !== null) {
     await validateParent(ownerId, workspace.id, input.parentId, null);
   }
 

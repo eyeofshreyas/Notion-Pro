@@ -90,6 +90,13 @@ test('createNote rejects a parentId that does not exist', async () => {
   ).rejects.toThrow(InvalidParentError);
 });
 
+test('createNote rejects an empty-string parentId instead of storing it verbatim', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  await expect(
+    createNote('user-A', { workspaceId: ws.id, title: 'T', parentId: '' }),
+  ).rejects.toThrow(InvalidParentError);
+});
+
 test('createNote accepts a valid parentId in the same workspace', async () => {
   const ws = await createWorkspace('user-A', { name: 'WS' });
   const parent = await createNote('user-A', { workspaceId: ws.id, title: 'Parent' });
