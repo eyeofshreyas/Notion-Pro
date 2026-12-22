@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import type { FetchBaseQueryError } from '@reduxjs/toolkit/query/react';
+import type { ApiResponse } from '@notion-pro/shared-types';
 import {
   useListWorkspacesQuery,
   useCreateWorkspaceMutation,
@@ -10,6 +12,24 @@ import {
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
+
+const NOT_EMPTY_MESSAGE = 'This workspace still has pages in it. Move or trash them first.';
+
+// Same reasoning as NoteEditorPage.tsx's `isNoteConflict`: fetchBaseQuery
+// never runs workspacesApi.ts's `unwrap()` on a non-2xx response, so the
+// 409's `WORKSPACE_NOT_EMPTY` code has to be read off the raw `error.data`
+// envelope instead.
+function isWorkspaceNotEmpty(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('status' in error)) {
+    return false;
+  }
+  const fetchError = error as FetchBaseQueryError;
+  if (fetchError.status !== 409) {
+    return false;
+  }
+  const body = fetchError.data as ApiResponse<never> | undefined;
+  return !!body && body.success === false && body.error.code === 'WORKSPACE_NOT_EMPTY';
+}
 
 // Each row gets its own update/delete mutation hook instances (instead of
 // one shared pair up in WorkspacesPage) so RTK Query's own isLoading/error
@@ -105,7 +125,11 @@ function WorkspaceRow({
         <p className="text-sm text-red-600">Could not rename workspace. Try again.</p>
       )}
       {deleteError && (
-        <p className="text-sm text-red-600">Could not delete workspace. Try again.</p>
+        <p className="text-sm text-red-600">
+          {isWorkspaceNotEmpty(deleteError)
+            ? NOT_EMPTY_MESSAGE
+            : 'Could not delete workspace. Try again.'}
+        </p>
       )}
     </li>
   );

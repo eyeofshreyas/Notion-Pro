@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { Workspace, type IWorkspace } from './workspace.model.js';
+import { Note } from '../notes/note.model.js';
 
 export interface WorkspaceDTO {
   id: string;
@@ -14,6 +15,13 @@ export class WorkspaceNotFoundError extends Error {
   constructor() {
     super('Workspace not found');
     this.name = 'WorkspaceNotFoundError';
+  }
+}
+
+export class WorkspaceNotEmptyError extends Error {
+  constructor() {
+    super('Workspace still has notes in it');
+    this.name = 'WorkspaceNotEmptyError';
   }
 }
 
@@ -106,6 +114,12 @@ export async function updateWorkspace(
 
 export async function deleteWorkspace(ownerId: string, workspaceId: string): Promise<void> {
   assertValidId(workspaceId);
+
+  const noteCount = await Note.countDocuments({ ownerId, workspaceId });
+  if (noteCount > 0) {
+    throw new WorkspaceNotEmptyError();
+  }
+
   const doc = await Workspace.findOneAndDelete({ _id: workspaceId, ownerId });
   if (!doc) throw new WorkspaceNotFoundError();
 }
