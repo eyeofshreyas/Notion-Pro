@@ -30,8 +30,8 @@ export function extractPlainText(content: unknown): string {
 
   // Recursively extract text from all children
   const childTexts = contentArray
-    .map(child => extractPlainText(child))
-    .filter(text => text !== '');
+    .map((child) => extractPlainText(child))
+    .filter((text) => text !== '');
 
   // Join with newline for block types, empty string for inline types
   const separator = blockTypes.has(String(node.type)) ? '\n' : '';
