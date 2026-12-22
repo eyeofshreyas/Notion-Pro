@@ -1,5 +1,6 @@
 import type { ApiResponse } from '@notion-pro/shared-types';
 import { apiClient } from './apiClient';
+import type { AppDispatch } from '../store/store';
 
 export interface NoteDTO {
   id: string;
@@ -111,3 +112,30 @@ export const {
   useArchiveNoteMutation,
   useToggleFavoriteMutation,
 } = notesApi;
+
+// Pokes the two `listNotes` cache entries NotesSidebar subscribes to (the
+// active tree and the favorites section) so a favorite/archive/trash/restore
+// change made from NoteEditorPage or TrashView shows up there without a full
+// page reload. notesApi has no cache tags wired up, and the component making
+// the change is a sibling of NotesSidebar under NotesLayout (not a
+// parent/child), so there's no `refetch` to call directly — dispatching the
+// same query's `initiate` thunk updates the shared RTK Query cache entry in
+// place. `subscribe: false` means the dispatching component doesn't itself
+// keep either entry alive afterward. Both entries need refreshing (not just
+// `status: 'active'`) because a note's favorite status can affect either
+// list — e.g. restoring a note that was favorited before being trashed.
+export function refreshSidebarLists(dispatch: AppDispatch, workspaceId: string | undefined) {
+  if (!workspaceId) return;
+  dispatch(
+    notesApi.endpoints.listNotes.initiate(
+      { workspaceId, status: 'active' },
+      { subscribe: false, forceRefetch: true },
+    ),
+  );
+  dispatch(
+    notesApi.endpoints.listNotes.initiate(
+      { workspaceId, isFavorite: true },
+      { subscribe: false, forceRefetch: true },
+    ),
+  );
+}

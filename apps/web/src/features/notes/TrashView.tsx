@@ -1,9 +1,9 @@
 import { useParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import {
-  notesApi,
   useListNotesQuery,
   useRestoreNoteMutation,
+  refreshSidebarLists,
   type NoteDTO,
 } from '../../services/notesApi';
 import type { AppDispatch } from '../../store/store';
@@ -63,18 +63,13 @@ export function TrashView() {
     // again explicitly — the same refetch pattern WorkspacesPage.tsx already
     // established for its own mutations.
     await refetch();
-    // NotesSidebar's active-tree query is a separate cache entry this view
-    // has no `refetch` handle for (sibling under NotesLayout, not a
-    // parent/child) — poke it directly so the restored note reappears in
-    // the tree without a full page reload.
-    if (workspaceId) {
-      dispatch(
-        notesApi.endpoints.listNotes.initiate(
-          { workspaceId, status: 'active' },
-          { subscribe: false, forceRefetch: true },
-        ),
-      );
-    }
+    // NotesSidebar's active-tree and favorites-section queries are separate
+    // cache entries this view has no `refetch` handle for (sibling under
+    // NotesLayout, not a parent/child) — poke both directly so a restored
+    // note reappears in the tree, and in Favorites if it was favorited
+    // before being trashed, without a full page reload. Same helper
+    // NoteEditorPage uses after its own favorite/archive/trash mutations.
+    refreshSidebarLists(dispatch, workspaceId);
   }
 
   return (

@@ -4,12 +4,12 @@ import { useDispatch } from 'react-redux';
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query/react';
 import type { ApiResponse } from '@notion-pro/shared-types';
 import {
-  notesApi,
   useGetNoteQuery,
   useUpdateNoteMutation,
   useToggleFavoriteMutation,
   useArchiveNoteMutation,
   useTrashNoteMutation,
+  refreshSidebarLists,
   type NoteDTO,
 } from '../../services/notesApi';
 import { useAutosave, type AutosaveStatus } from '../../hooks/useAutosave';
@@ -54,32 +54,6 @@ export function NoteEditorPage() {
   // state instead of needing effects to resync title/content/contentVersion
   // whenever the route param changes.
   return <NoteEditorForm key={note.id} note={note} />;
-}
-
-// Pokes the two `listNotes` cache entries NotesSidebar subscribes to
-// (the active tree and the favorites section) so a favorite/archive/trash
-// change made here shows up there without a full page reload. notesApi has
-// no cache tags wired up (same constraint WorkspacesPage/NotesSidebar's own
-// mutations already work around with an explicit `refetch()`), but this
-// component isn't the one holding that query — it's a sibling of
-// NotesSidebar under NotesLayout, not a parent/child, so there's no
-// `refetch` to call directly. Dispatching the same query's `initiate` thunk
-// updates the shared RTK Query cache entry in place; `subscribe: false`
-// means this component doesn't itself keep it alive afterwards.
-function refreshSidebarLists(dispatch: AppDispatch, workspaceId: string | undefined) {
-  if (!workspaceId) return;
-  dispatch(
-    notesApi.endpoints.listNotes.initiate(
-      { workspaceId, status: 'active' },
-      { subscribe: false, forceRefetch: true },
-    ),
-  );
-  dispatch(
-    notesApi.endpoints.listNotes.initiate(
-      { workspaceId, isFavorite: true },
-      { subscribe: false, forceRefetch: true },
-    ),
-  );
 }
 
 function NoteEditorForm({ note }: { note: NoteDTO }) {

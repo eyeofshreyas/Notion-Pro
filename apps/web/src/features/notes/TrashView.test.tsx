@@ -116,6 +116,66 @@ test('lists trashed notes and removes one from the list after restoring it', asy
   expect(screen.getByText('Second trashed')).toBeInTheDocument();
 });
 
+test('refreshes both the active and favorites sidebar caches after a restore', async () => {
+  let activeListCallCount = 0;
+  let favoritesListCallCount = 0;
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? 'GET')
+      ).toUpperCase();
+
+      if (url.includes('/notes') && method === 'GET' && url.includes('status=trashed')) {
+        return jsonResponse(200, {
+          success: true,
+          data: { items: [note({ id: 'note-1', title: 'First trashed' })], nextCursor: null },
+        });
+      }
+
+      // The sidebar's active-tree cache entry — TrashView's restore-success
+      // handler should force-refetch this even though nothing here
+      // subscribes to it, so a restored note reappears in the tree.
+      if (url.includes('/notes') && method === 'GET' && url.includes('status=active')) {
+        activeListCallCount += 1;
+        return jsonResponse(200, { success: true, data: { items: [], nextCursor: null } });
+      }
+
+      // The sidebar's Favorites-section cache entry — must also be
+      // force-refetched, since the restored note may have been favorited
+      // before it was trashed (the gap this test guards against).
+      if (url.includes('/notes') && method === 'GET' && url.includes('isFavorite=true')) {
+        favoritesListCallCount += 1;
+        return jsonResponse(200, { success: true, data: { items: [], nextCursor: null } });
+      }
+
+      if (url.includes('/notes/note-1/restore') && method === 'POST') {
+        return jsonResponse(200, {
+          success: true,
+          data: note({ id: 'note-1', title: 'First trashed', status: 'active' }),
+        });
+      }
+
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  renderView();
+
+  await waitFor(() => {
+    expect(screen.getByText('First trashed')).toBeInTheDocument();
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+
+  await waitFor(() => {
+    expect(activeListCallCount).toBeGreaterThan(0);
+    expect(favoritesListCallCount).toBeGreaterThan(0);
+  });
+});
+
 test('shows an error and keeps the note listed when restoring fails', async () => {
   vi.stubGlobal(
     'fetch',
