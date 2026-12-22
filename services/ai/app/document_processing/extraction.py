@@ -1,5 +1,6 @@
 import io
 import re
+import zipfile
 from dataclasses import dataclass
 
 import fitz
@@ -13,6 +14,17 @@ _DOCX_MIME_TYPE = (
 SUPPORTED_MIME_TYPES = ("application/pdf", _DOCX_MIME_TYPE, "text/plain")
 
 _RUNS_OF_BLANK_LINES = re.compile(r"\n{3,}")
+
+# DOCX is a zip container. A crafted file can declare a tiny on-disk size but
+# an enormous uncompressed size (a "zip bomb"), which would blow up memory
+# inside python-docx well before any request-level CPU timeout notices -
+# this is memory pressure, not CPU time. Check the zip's own declared sizes
+# before handing the bytes to python-docx. A legitimate DOCX has on the
+# order of tens of internal entries (document.xml, styles, a few rels/media
+# files) and nowhere near a gigabyte of text content, so these limits are
+# generous for real documents while still catching a bomb early.
+_MAX_DOCX_UNCOMPRESSED_BYTES = 500 * 1024 * 1024  # 500 MB
+_MAX_DOCX_ZIP_ENTRIES = 2000
 
 
 class ExtractionError(Exception):
@@ -59,9 +71,31 @@ def _extract_pdf(file_bytes: bytes) -> tuple[list[tuple[int | None, str]], int]:
 
 
 def _extract_docx(file_bytes: bytes) -> tuple[list[tuple[int | None, str]], None]:
+    _check_docx_zip_bounds(file_bytes)
     try:
         doc = Document(io.BytesIO(file_bytes))
         text = "\n".join(p.text for p in doc.paragraphs)
     except Exception as exc:
         raise ExtractionError(f"Failed to parse DOCX: {exc}") from exc
     return [(None, text)], None
+
+
+def _check_docx_zip_bounds(file_bytes: bytes) -> None:
+    """Reject an oversized or over-populated DOCX zip before python-docx parses it."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(file_bytes)) as archive:
+            infos = archive.infolist()
+    except zipfile.BadZipFile as exc:
+        raise ExtractionError(f"Failed to parse DOCX: {exc}") from exc
+
+    if len(infos) > _MAX_DOCX_ZIP_ENTRIES:
+        raise ExtractionError(
+            f"DOCX has too many zip entries ({len(infos)} > {_MAX_DOCX_ZIP_ENTRIES})"
+        )
+
+    total_uncompressed = sum(info.file_size for info in infos)
+    if total_uncompressed > _MAX_DOCX_UNCOMPRESSED_BYTES:
+        raise ExtractionError(
+            f"DOCX uncompressed size ({total_uncompressed} bytes) exceeds the "
+            f"{_MAX_DOCX_UNCOMPRESSED_BYTES} byte limit"
+        )
