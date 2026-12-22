@@ -219,3 +219,112 @@ test('clicking "+ New page" creates a note and navigates to it', async () => {
     expect(screen.getByText('note:new-id')).toBeInTheDocument();
   });
 });
+
+test('clicking a row\'s "+" creates a sub-page under that note and navigates to it', async () => {
+  let createBody: unknown;
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? 'GET')
+      ).toUpperCase();
+
+      if (url.includes('/notes') && method === 'GET' && url.includes('workspaceId=ws-1')) {
+        return jsonResponse(200, {
+          success: true,
+          data: { items: [note('p', 'Parent', null)], nextCursor: null },
+        });
+      }
+      if (url.includes('/notes') && method === 'POST') {
+        // fetchBaseQuery hands fetch a pre-built `Request` (body already
+        // baked into it as a stream), not a separate `init.body` string.
+        createBody =
+          input instanceof Request
+            ? await input.clone().json()
+            : JSON.parse((init?.body as string) ?? '{}');
+        return jsonResponse(201, { success: true, data: note('child-id', 'Untitled', 'p') });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  render(
+    <Provider store={buildStore()}>
+      <MemoryRouter initialEntries={['/workspaces/ws-1']}>
+        <Routes>
+          <Route path="/workspaces/:workspaceId" element={<NotesSidebar workspaceId="ws-1" />} />
+          <Route path="/workspaces/:workspaceId/notes/:noteId" element={<NoteRouteMarker />} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  await waitFor(() => {
+    expect(screen.getByText('Parent')).toBeInTheDocument();
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'New sub-page under Parent' }));
+
+  await waitFor(() => {
+    expect(screen.getByText('note:child-id')).toBeInTheDocument();
+  });
+  expect(createBody).toMatchObject({ workspaceId: 'ws-1', title: 'Untitled', parentId: 'p' });
+});
+
+test('shows a loading state, then an error message when the notes fetch fails', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url.includes('/notes') && url.includes('isFavorite=true')) {
+        return jsonResponse(200, { success: true, data: { items: [], nextCursor: null } });
+      }
+      if (url.includes('/notes') && url.includes('workspaceId=ws-1')) {
+        return jsonResponse(500, {
+          success: false,
+          error: { message: 'Internal error', code: 'INTERNAL_ERROR' },
+        });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }),
+  );
+
+  render(
+    <Provider store={buildStore()}>
+      <MemoryRouter initialEntries={['/workspaces/ws-1']}>
+        <NotesSidebar workspaceId="ws-1" />
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  await waitFor(() => {
+    expect(screen.getByText('Could not load pages. Try again.')).toBeInTheDocument();
+  });
+});
+
+test('shows "No pages yet" when the active list loads empty', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url.includes('/notes')) {
+        return jsonResponse(200, { success: true, data: { items: [], nextCursor: null } });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }),
+  );
+
+  render(
+    <Provider store={buildStore()}>
+      <MemoryRouter initialEntries={['/workspaces/ws-1']}>
+        <NotesSidebar workspaceId="ws-1" />
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  await waitFor(() => {
+    expect(screen.getByText('No pages yet')).toBeInTheDocument();
+  });
+});

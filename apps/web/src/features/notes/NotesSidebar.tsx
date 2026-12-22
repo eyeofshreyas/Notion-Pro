@@ -28,20 +28,35 @@ function NoteTreeItem({
   note,
   workspaceId,
   childrenMap,
+  onCreateChild,
+  isCreatingChild,
 }: {
   note: NoteDTO;
   workspaceId: string;
   childrenMap: Map<string, NoteDTO[]>;
+  onCreateChild: (parentId: string) => void;
+  isCreatingChild: boolean;
 }) {
   const children = childrenMap.get(note.id) ?? [];
   return (
     <li>
-      <Link
-        to={noteHref(workspaceId, note.id)}
-        className="block rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft"
-      >
-        {note.title}
-      </Link>
+      <div className="flex items-center gap-1">
+        <Link
+          to={noteHref(workspaceId, note.id)}
+          className="block flex-1 rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft"
+        >
+          {note.title}
+        </Link>
+        <button
+          type="button"
+          aria-label={`New sub-page under ${note.title}`}
+          disabled={isCreatingChild}
+          onClick={() => onCreateChild(note.id)}
+          className="rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text disabled:opacity-50"
+        >
+          +
+        </button>
+      </div>
       {children.length > 0 && (
         <ul className="ml-4 flex flex-col gap-1">
           {children.map((child) => (
@@ -50,6 +65,8 @@ function NoteTreeItem({
               note={child}
               workspaceId={workspaceId}
               childrenMap={childrenMap}
+              onCreateChild={onCreateChild}
+              isCreatingChild={isCreatingChild}
             />
           ))}
         </ul>
@@ -59,7 +76,10 @@ function NoteTreeItem({
 }
 
 export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
-  const { data, refetch } = useListNotesQuery({ workspaceId, status: 'active' });
+  const { data, isLoading, error, refetch } = useListNotesQuery({
+    workspaceId,
+    status: 'active',
+  });
   // `isFavorite: true` already defaults to status "active" server-side
   // (note.service.ts), but the extra client-side filter below means this
   // section can never show a stale/mis-scoped row even if that default ever
@@ -86,9 +106,15 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
     [favoritesData],
   );
 
-  async function handleCreate() {
+  // Shared by both the top-level "new page" button and each row's "new
+  // sub-page" affordance — only `parentId` differs between the two callers.
+  async function createAndNavigate(parentId: string | null) {
     try {
-      const created = await createNote({ workspaceId, title: 'Untitled' }).unwrap();
+      const created = await createNote({
+        workspaceId,
+        title: 'Untitled',
+        ...(parentId ? { parentId } : {}),
+      }).unwrap();
       // apiClient has no tagTypes wired up for cache invalidation, so pull
       // the list again explicitly, the same way WorkspacesPage does.
       await refetch();
@@ -100,7 +126,12 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
 
   return (
     <nav className="flex w-64 shrink-0 flex-col gap-4 border-r border-border bg-surface p-4">
-      <Button type="button" size="sm" disabled={isCreating} onClick={() => void handleCreate()}>
+      <Button
+        type="button"
+        size="sm"
+        disabled={isCreating}
+        onClick={() => void createAndNavigate(null)}
+      >
         {isCreating ? 'Creating…' : '+ New page'}
       </Button>
 
@@ -124,6 +155,16 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
         </div>
       )}
 
+      {isLoading && <p className="px-2 text-sm text-text-muted">Loading…</p>}
+
+      {!isLoading && error && (
+        <p className="px-2 text-sm text-red-600">Could not load pages. Try again.</p>
+      )}
+
+      {!isLoading && !error && roots.length === 0 && (
+        <p className="px-2 text-sm text-text-muted">No pages yet</p>
+      )}
+
       <ul className="flex flex-col gap-1">
         {roots.map((note) => (
           <NoteTreeItem
@@ -131,6 +172,8 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
             note={note}
             workspaceId={workspaceId}
             childrenMap={childrenMap}
+            onCreateChild={(parentId) => void createAndNavigate(parentId)}
+            isCreatingChild={isCreating}
           />
         ))}
       </ul>
