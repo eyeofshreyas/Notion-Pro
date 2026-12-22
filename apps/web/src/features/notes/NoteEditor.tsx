@@ -17,6 +17,13 @@ const SAFE_LINK_PROTOCOLS = ['http:', 'https:', 'mailto:'];
 
 export function isSafeLinkUri(uri: string): boolean {
   if (!uri) return true;
+  // A protocol-relative URL ("//evil.com") has no scheme of its own, so
+  // resolving it against our own origin below would inherit *our* http(s)
+  // protocol and pass — accepting an arbitrary cross-origin absolute URL
+  // under the "relative link" allowance ADR 0009 intends only for real
+  // same-origin paths. Reject it before resolution rather than let origin
+  // inheritance launder it into something that looks same-origin-relative.
+  if (uri.startsWith('//')) return false;
   try {
     // Resolve against the page's own origin so a real relative link (no
     // scheme) comes back with http(s):, needing no separate "no scheme ->

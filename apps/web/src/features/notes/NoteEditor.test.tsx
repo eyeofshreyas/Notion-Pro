@@ -57,6 +57,7 @@ describe('isSafeLinkUri', () => {
     'java\nscript:alert(1)',
     '\tjavascript:alert(1)',
     'data:text/html,<script>alert(1)</script>',
+    '//evil.com', // protocol-relative — would otherwise inherit our own http(s) via origin resolution
   ])('rejects %j', (uri) => {
     expect(isSafeLinkUri(uri)).toBe(false);
   });
