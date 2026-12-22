@@ -1,6 +1,10 @@
+import logging
+
 import httpx2
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 _BASE_URL = "https://api.openai.com/v1"
 _TIMEOUT_SECONDS = 30.0
@@ -61,8 +65,17 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
     Returns one vector per input text, in input order. Raises
     httpx2.HTTPStatusError on a non-2xx response - the caller (the ingest
     endpoint) distinguishes a terminal 4xx from a retryable failure itself.
+    Raises RuntimeError if OPENAI_API_KEY is unset - an empty key would
+    otherwise produce a malformed "Bearer " header, which httpx2 rejects
+    client-side as a cryptic LocalProtocolError before ever reaching OpenAI.
+    Treated as retryable (not wrapped as a terminal 422) since a missing key
+    is a deployment issue an operator can fix while jobs are queued/retrying,
+    same as a real 401 from OpenAI itself.
     """
     settings = get_settings()
+    if not settings.openai_api_key:
+        logger.error("OPENAI_API_KEY is not configured; cannot embed text")
+        raise RuntimeError("AI provider not configured: missing OPENAI_API_KEY")
     vectors: list[list[float]] = []
     with httpx2.Client(base_url=_BASE_URL, timeout=_TIMEOUT_SECONDS) as client:
         for batch in _batch_texts(texts, _MAX_BATCH_SIZE, _MAX_BATCH_CHARS):
