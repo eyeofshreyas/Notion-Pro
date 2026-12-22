@@ -94,6 +94,23 @@ def test_delete_vectors_endpoint_rejects_wrong_secret():
     assert response.status_code == 401
 
 
+def test_delete_vectors_endpoint_swallows_delete_failure(mocker):
+    # The route's except-and-swallow branch (see api/documents.py) had no
+    # direct coverage even though the behaviour is correct: an unreachable
+    # Qdrant or a never-created collection must still look like a
+    # successful idempotent delete to the caller.
+    mocker.patch(
+        "app.api.documents.delete_document_vectors",
+        side_effect=RuntimeError("boom"),
+    )
+    response = client.delete(
+        "/internal/documents/d1/vectors",
+        headers={"X-Internal-Secret": settings.internal_service_secret},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"deleted": True}
+
+
 def test_ingest_deletes_existing_vectors_before_upserting_new_ones(mocker):
     # Review Focus item 5: a reprocess must replace, not diff — this pins the
     # ordering so a shrinking chunk count can never leave orphaned points.

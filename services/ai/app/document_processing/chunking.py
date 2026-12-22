@@ -57,15 +57,21 @@ def _chunk_unit(
         # A paragraph boundary gets a blank-line separator; continuing the
         # same (hard-split) paragraph across chunks does not.
         pending = f"\n\n{paragraph}" if current else paragraph
-        while pending:
+        # Walk `pending` with an offset instead of re-slicing off the front
+        # each iteration (`pending = pending[len(take):]`) - that re-slice
+        # copies the entire remainder every time, which is O(n^2) over one
+        # long paragraph. Advancing `pos` never copies more than `take`.
+        pos = 0
+        length = len(pending)
+        while pos < length:
             room = chunk_size - len(current)
             if room <= 0:
                 flush()
                 continue
-            take = pending[:room]
+            take = pending[pos : pos + room]
             current += take
-            pending = pending[len(take) :]
-            if pending:
+            pos += len(take)
+            if pos < length:
                 # The chunk is now exactly full and more of this paragraph
                 # remains - hard-split it: flush and keep going with the
                 # overlap tail seeded into the next chunk.

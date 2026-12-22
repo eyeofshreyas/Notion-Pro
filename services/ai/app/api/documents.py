@@ -14,7 +14,7 @@ router = APIRouter(
 
 
 @router.post("/ingest")
-async def ingest_document(
+def ingest_document(
     file: UploadFile = File(...),
     document_id: str = Form(...),
     owner_id: str = Form(...),
@@ -22,6 +22,14 @@ async def ingest_document(
     mime_type: str = Form(...),
     title: str = Form(...),
 ):
+    # Plain `def`, not `async def`: this handler's own body and everything
+    # it calls (httpx2's sync client inside embed_texts/upsert_chunks/
+    # delete_document_vectors, plus the CPU-bound extract_text/chunk_text)
+    # is blocking. FastAPI runs a sync path-operation function in a worker
+    # thread pool instead of on the event loop, so a large ingest no longer
+    # stalls every other concurrent request (health checks included) for
+    # its full duration.
+    #
     # Replace-not-diff: always clear any existing points for this document
     # before writing new ones, so a reprocess whose chunk count shrinks
     # never leaves orphaned Qdrant points behind. A failure here is a
@@ -29,7 +37,11 @@ async def ingest_document(
     # to propagate as a 500 for the worker's own retry policy to handle.
     delete_document_vectors(document_id)
 
-    file_bytes = await file.read()
+    # `file.file` is the underlying SpooledTemporaryFile; `UploadFile.read`
+    # is async-only and would block the event loop if awaited from a
+    # thread-pool-run sync function, so read from the sync file object
+    # directly.
+    file_bytes = file.file.read()
     try:
         extracted = extract_text(file_bytes, mime_type)
     except ExtractionError as exc:

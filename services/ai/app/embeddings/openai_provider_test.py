@@ -2,7 +2,7 @@ import httpx2
 import pytest
 
 from app.core.config import get_settings
-from app.embeddings.openai_provider import embed_texts
+from app.embeddings.openai_provider import _MAX_BATCH_SIZE, embed_texts
 
 
 @pytest.fixture(autouse=True)
@@ -83,3 +83,47 @@ def test_embed_texts_raises_on_non_2xx_response(monkeypatch):
 
     with pytest.raises(httpx2.HTTPStatusError):
         embed_texts(["a"])
+
+
+class _BatchFakeClient:
+    """Fake client that answers each POST from its own batch, so a test can
+    assert on how many requests were made and feed back a per-batch index
+    without needing a real multi-response queue."""
+
+    def __init__(self, captured_batches):
+        self._captured_batches = captured_batches
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def post(self, path, json, headers):
+        batch = json["input"]
+        self._captured_batches.append(batch)
+        payload = {
+            "data": [
+                # text looks like "text-<global index>" - echo that index
+                # back as the embedding so order can be checked directly.
+                {"index": i, "embedding": [float(text.split("-")[1])]}
+                for i, text in enumerate(batch)
+            ]
+        }
+        return _FakeResponse(200, payload)
+
+
+def test_embed_texts_batches_large_inputs_into_multiple_requests(monkeypatch):
+    texts = [f"text-{i}" for i in range(_MAX_BATCH_SIZE + 5)]
+    captured_batches: list[list[str]] = []
+    monkeypatch.setattr(
+        "app.embeddings.openai_provider.httpx2.Client",
+        lambda base_url, timeout: _BatchFakeClient(captured_batches),
+    )
+
+    result = embed_texts(texts)
+
+    assert len(captured_batches) == 2
+    assert len(captured_batches[0]) == _MAX_BATCH_SIZE
+    assert len(captured_batches[1]) == 5
+    assert result == [[float(i)] for i in range(len(texts))]

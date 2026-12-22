@@ -3,7 +3,11 @@ import pytest
 
 from app.core.config import get_settings
 from app.document_processing.chunking import Chunk
-from app.vector_store.qdrant_store import delete_document_vectors, upsert_chunks
+from app.vector_store.qdrant_store import (
+    _BATCH_SIZE,
+    delete_document_vectors,
+    upsert_chunks,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -108,6 +112,23 @@ def test_upsert_chunks_raises_on_persistent_failure(monkeypatch):
 
     with pytest.raises(httpx2.HTTPStatusError):
         upsert_chunks("doc1", "owner1", "ws1", "Title", [], [])
+
+
+def test_upsert_chunks_batches_large_point_lists_into_multiple_puts(monkeypatch):
+    point_count = _BATCH_SIZE + 5
+    client = _FakeClient(put_responses=[_FakeResponse(200), _FakeResponse(200)])
+    _patch_client(monkeypatch, client)
+    chunks = [
+        Chunk(index=i, page_number=None, content=str(i)) for i in range(point_count)
+    ]
+    vectors = [[0.0] for _ in range(point_count)]
+
+    upsert_chunks("doc1", "owner1", "ws1", "Title", chunks, vectors)
+
+    put_calls = [call for call in client.calls if call[0] == "PUT"]
+    assert len(put_calls) == 2
+    assert len(put_calls[0][2]["points"]) == _BATCH_SIZE
+    assert len(put_calls[1][2]["points"]) == 5
 
 
 def test_delete_document_vectors_posts_filter_on_source_id(monkeypatch):

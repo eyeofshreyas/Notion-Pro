@@ -5,6 +5,13 @@ from app.document_processing.chunking import Chunk
 
 _TIMEOUT_SECONDS = 10.0
 
+# A few hundred points per PUT is a common safe default for Qdrant: it keeps
+# each request's payload (point id + vector + payload fields) comfortably
+# within the 10s client timeout above, instead of one unbounded PUT whose
+# size scales with document length (a 20MB document can produce on the
+# order of 20,000 chunks/points).
+_BATCH_SIZE = 200
+
 
 def _client() -> httpx2.Client:
     return httpx2.Client(base_url=get_settings().qdrant_url, timeout=_TIMEOUT_SECONDS)
@@ -37,29 +44,42 @@ def upsert_chunks(
         }
         for i, chunk in enumerate(chunks)
     ]
+    # `or [[]]` keeps the zero-points case making exactly one (empty) PUT,
+    # matching prior behaviour instead of silently making zero calls.
+    batches = [
+        points[start : start + _BATCH_SIZE]
+        for start in range(0, len(points), _BATCH_SIZE)
+    ] or [[]]
 
     with _client() as client:
-        response = client.put(
-            f"/collections/{settings.qdrant_collection}/points",
-            json={"points": points},
-        )
-        if response.status_code == 404:
-            # First-ever ingest against a fresh Qdrant - the collection
-            # doesn't exist yet. Create it, then retry the upsert once.
-            client.put(
-                f"/collections/{settings.qdrant_collection}",
-                json={
-                    "vectors": {
-                        "size": settings.embedding_dimensions,
-                        "distance": "Cosine",
-                    }
-                },
-            ).raise_for_status()
+        collection_ready = False
+        for batch in batches:
             response = client.put(
                 f"/collections/{settings.qdrant_collection}/points",
-                json={"points": points},
+                json={"points": batch},
             )
-        response.raise_for_status()
+            if response.status_code == 404 and not collection_ready:
+                # First-ever ingest against a fresh Qdrant - the collection
+                # doesn't exist yet. Create it once, then retry this batch.
+                # `collection_ready` ensures later batches never attempt
+                # this create step again even if they also hit a 404.
+                client.put(
+                    f"/collections/{settings.qdrant_collection}",
+                    json={
+                        "vectors": {
+                            "size": settings.embedding_dimensions,
+                            "distance": "Cosine",
+                        }
+                    },
+                ).raise_for_status()
+                collection_ready = True
+                response = client.put(
+                    f"/collections/{settings.qdrant_collection}/points",
+                    json={"points": batch},
+                )
+            else:
+                collection_ready = True
+            response.raise_for_status()
 
 
 def delete_document_vectors(document_id: str) -> None:
