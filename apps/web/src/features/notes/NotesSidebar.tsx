@@ -64,7 +64,14 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
   const navigate = useNavigate();
 
   const childrenMap = useMemo(() => buildChildrenMap(data?.items ?? []), [data]);
-  const roots = useMemo(() => (data?.items ?? []).filter((note) => note.parentId === null), [data]);
+  const roots = useMemo(() => {
+    const items = data?.items ?? [];
+    const ids = new Set(items.map((note) => note.id));
+    // A note whose parentId doesn't resolve to any note in this active-status
+    // fetch (parent archived/trashed, no cascade) still needs a way to reach
+    // it from the sidebar, so treat it as a root too instead of dropping it.
+    return items.filter((note) => note.parentId === null || !ids.has(note.parentId));
+  }, [data]);
 
   async function handleCreate() {
     try {

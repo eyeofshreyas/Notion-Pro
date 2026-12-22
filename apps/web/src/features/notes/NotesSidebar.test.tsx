@@ -86,6 +86,44 @@ test('renders a nested tree with children under their parent', async () => {
   expect(within(parentItem).getByText('Child')).toBeInTheDocument();
 });
 
+test('renders a note whose parent is missing from the active list as a root', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url.includes('/notes') && url.includes('workspaceId=ws-1')) {
+        // 'orphan' has parentId 'missing-parent', which is NOT itself present
+        // in this active-notes response (e.g. it was trashed/archived, which
+        // doesn't cascade to children). The sidebar must still show 'orphan'.
+        return jsonResponse(200, {
+          success: true,
+          data: {
+            items: [note('orphan', 'Orphan', 'missing-parent')],
+            nextCursor: null,
+          },
+        });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }),
+  );
+
+  render(
+    <Provider store={buildStore()}>
+      <MemoryRouter initialEntries={['/workspaces/ws-1']}>
+        <NotesSidebar workspaceId="ws-1" />
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  await waitFor(() => {
+    expect(screen.getByText('Orphan')).toBeInTheDocument();
+  });
+
+  // Rendered as a top-level item, same list as any other root.
+  const rootList = screen.getByText('Orphan').closest('ul');
+  expect(rootList?.parentElement?.tagName).toBe('NAV');
+});
+
 test('clicking "+ New page" creates a note and navigates to it', async () => {
   vi.stubGlobal(
     'fetch',
