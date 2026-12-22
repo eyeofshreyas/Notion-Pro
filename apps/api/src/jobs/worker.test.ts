@@ -105,7 +105,23 @@ test('writes the document failed only once BullMQ has exhausted all attempts', a
   await onFailed(job, new Error('ECONNREFUSED'));
   const updated = await Document.findById(doc.id);
   expect(updated!.status).toBe('failed');
-  expect(updated!.processingError).toContain('ECONNREFUSED');
+  // The raw error message is never written to a user-visible field — only
+  // a fixed, generic message. The real error is logged server-side instead.
+  expect(updated!.processingError).toBe('Document processing failed after multiple attempts');
+});
+
+test('a failure while recording the exhausted-retry failure does not throw', async () => {
+  const worker = createWorker(testEnv);
+  const onFailed = getOnFailedHandler(worker);
+  // An invalid ObjectId makes Document.updateOne throw a CastError —
+  // BullMQ's emit() doesn't catch a listener's rejection, so the handler
+  // must swallow this itself rather than let it propagate.
+  const job = {
+    data: { documentId: 'not-a-valid-object-id' },
+    attemptsMade: 3,
+    opts: { attempts: 3 },
+  };
+  await expect(onFailed(job, new Error('ECONNREFUSED'))).resolves.toBeUndefined();
 });
 
 test('leaves the document processing while BullMQ still has retries left', async () => {

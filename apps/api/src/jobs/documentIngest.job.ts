@@ -23,6 +23,38 @@ interface IngestErrorBody {
   detail?: unknown;
 }
 
+// Best-effort cleanup for the race where the AI service's ingest call
+// already upserted vectors into Qdrant before we noticed the Document row
+// was deleted out from under us. There's no Document row left to write a
+// status to, and nothing left to retry, so a failure here is logged and
+// swallowed rather than thrown — same shape, same reasoning as the DELETE
+// call document.routes.ts's deleteVectors already makes, except that one is
+// allowed to throw (it has a caller that can react to it) and this one
+// isn't. The AI service's DELETE-vectors endpoint always returns success by
+// design, so this is idempotent even when there's nothing to clean up.
+async function cleanupOrphanedVectors(
+  documentId: string,
+  deps: ProcessDocumentIngestDeps,
+): Promise<void> {
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  try {
+    const res = await fetchImpl(`${deps.aiServiceUrl}/internal/documents/${documentId}/vectors`, {
+      method: 'DELETE',
+      headers: { 'X-Internal-Secret': deps.internalServiceSecret },
+    });
+    if (!res.ok) {
+      console.error('[documentIngest] orphaned-vector cleanup returned a non-ok status', {
+        documentId,
+        status: res.status,
+      });
+    }
+  } catch (err) {
+    const safeError =
+      err instanceof Error ? { name: err.name, message: err.message } : { value: String(err) };
+    console.error('[documentIngest] orphaned-vector cleanup failed', safeError);
+  }
+}
+
 export async function processDocumentIngestJob(
   documentId: string,
   deps: ProcessDocumentIngestDeps,
@@ -30,7 +62,10 @@ export async function processDocumentIngestJob(
   const doc = await Document.findById(documentId);
   // Deleted mid-flight (e.g. the owner deleted it between enqueue and the
   // worker picking it up) — nothing left to process or write back to.
-  if (!doc) return;
+  if (!doc) {
+    await cleanupOrphanedVectors(documentId, deps);
+    return;
+  }
 
   doc.status = 'processing';
   await doc.save();
@@ -65,7 +100,10 @@ export async function processDocumentIngestJob(
     const body = (await response.json().catch(() => ({}))) as IngestErrorBody;
     const detail = typeof body.detail === 'string' ? body.detail : 'document ingest failed';
     const stillExists = await Document.exists({ _id: documentId });
-    if (!stillExists) return;
+    if (!stillExists) {
+      await cleanupOrphanedVectors(documentId, deps);
+      return;
+    }
     await Document.updateOne(
       { _id: documentId },
       {
@@ -88,7 +126,10 @@ export async function processDocumentIngestJob(
 
   const result = (await response.json()) as IngestSuccessBody;
   const stillExists = await Document.exists({ _id: documentId });
-  if (!stillExists) return;
+  if (!stillExists) {
+    await cleanupOrphanedVectors(documentId, deps);
+    return;
+  }
   await Document.updateOne(
     { _id: documentId },
     {

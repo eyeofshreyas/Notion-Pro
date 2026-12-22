@@ -31,11 +31,35 @@ export function createWorker(env: AppEnv): Worker {
   // user-visible one — a job still mid-retry is left in 'processing', which
   // is still accurate since a later attempt may yet succeed.
   worker.on('failed', async (job, err) => {
-    if (!job || job.attemptsMade < (job.opts.attempts ?? 1)) return;
-    await Document.updateOne(
-      { _id: job.data.documentId },
-      { $set: { status: 'failed', processingError: err.message } },
-    );
+    // BullMQ's emit() neither awaits nor catches a listener's rejected
+    // promise, so any throw here (the Mongo write below included) becomes an
+    // unhandled rejection that can take down the whole process under
+    // Node's default behavior — wrap the body so a transient failure here
+    // is merely logged, not fatal. There's nothing left to retry either way:
+    // this only runs once BullMQ has exhausted every attempt.
+    try {
+      if (!job || job.attemptsMade < (job.opts.attempts ?? 1)) return;
+      const safeError =
+        err instanceof Error ? { name: err.name, message: err.message } : { value: String(err) };
+      console.error('[worker] document ingest job failed after all attempts', safeError);
+      await Document.updateOne(
+        { _id: job.data.documentId },
+        {
+          $set: {
+            status: 'failed',
+            // User-visible field — never the raw error message, which could
+            // leak internal/provider details. The real error is logged above.
+            processingError: 'Document processing failed after multiple attempts',
+          },
+        },
+      );
+    } catch (handlerErr) {
+      const safeHandlerError =
+        handlerErr instanceof Error
+          ? { name: handlerErr.name, message: handlerErr.message }
+          : { value: String(handlerErr) };
+      console.error('[worker] failed to record exhausted-retry failure', safeHandlerError);
+    }
   });
   return worker;
 }

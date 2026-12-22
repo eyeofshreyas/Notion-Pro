@@ -98,15 +98,44 @@ test('a deleted-mid-flight document is left alone, not resurrected', async () =>
     chunkCount: 0,
   });
   await Document.deleteOne({ _id: doc.id });
-  const fetchImpl = vi.fn();
+  const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
   await processDocumentIngestJob(doc.id, {
     storage: fakeStorage,
     aiServiceUrl: 'http://ai',
     internalServiceSecret: 's',
     fetchImpl,
   });
-  expect(fetchImpl).not.toHaveBeenCalled();
+  // Nothing was ever ingested, but cleanup is best-effort and idempotent —
+  // call it anyway in case vectors from an earlier attempt are orphaned.
+  expect(fetchImpl).toHaveBeenCalledWith(
+    `http://ai/internal/documents/${doc.id}/vectors`,
+    expect.objectContaining({ method: 'DELETE' }),
+  );
   expect(await Document.findById(doc.id)).toBeNull();
+});
+
+test('a failed vector cleanup for a deleted document does not throw', async () => {
+  const doc = await Document.create({
+    ownerId: 'u1',
+    workspaceId: 'w1',
+    title: 'T',
+    originalFileName: 'a.txt',
+    mimeType: 'text/plain',
+    sizeBytes: 2,
+    storageKey: 'k',
+    status: 'queued',
+    chunkCount: 0,
+  });
+  await Document.deleteOne({ _id: doc.id });
+  const fetchImpl = vi.fn().mockRejectedValue(new Error('network down'));
+  await expect(
+    processDocumentIngestJob(doc.id, {
+      storage: fakeStorage,
+      aiServiceUrl: 'http://ai',
+      internalServiceSecret: 's',
+      fetchImpl,
+    }),
+  ).resolves.toBeUndefined();
 });
 
 test('a network failure throws instead of writing failed, so BullMQ can retry', async () => {
@@ -171,7 +200,10 @@ test('a document deleted mid-flight between the request and the write-back is no
     status: 'queued',
     chunkCount: 0,
   });
-  const fetchImpl = vi.fn().mockImplementation(async () => {
+  const fetchImpl = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'DELETE') {
+      return new Response(null, { status: 200 });
+    }
     // Simulate the owner deleting the document while the AI service call is in flight.
     await Document.deleteOne({ _id: doc.id });
     return new Response(JSON.stringify({ page_count: 1, chunk_count: 5 }), { status: 200 });
@@ -183,4 +215,10 @@ test('a document deleted mid-flight between the request and the write-back is no
     fetchImpl,
   });
   expect(await Document.findById(doc.id)).toBeNull();
+  // The ingest call already succeeded and would have upserted vectors before
+  // this race was noticed — those vectors are now orphaned, so cleanup must run.
+  expect(fetchImpl).toHaveBeenCalledWith(
+    `http://ai/internal/documents/${doc.id}/vectors`,
+    expect.objectContaining({ method: 'DELETE' }),
+  );
 });
