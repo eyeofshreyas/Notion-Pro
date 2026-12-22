@@ -33,3 +33,14 @@ export const refreshRateLimiter: RequestHandler = rateLimit({
   legacyHeaders: false,
   handler: rateLimitedHandler,
 });
+
+// ponytail: 20 uploads / 15 min per IP is a reasonable default to blunt
+// storage/CPU abuse from repeated uploads, not a tuned value — revisit if
+// real usage needs a different threshold.
+export const uploadRateLimiter: RequestHandler = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: rateLimitedHandler,
+});

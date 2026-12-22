@@ -8,6 +8,7 @@ import type { HealthCheck } from './health/health.service.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { workspaceRouter } from './modules/workspaces/workspace.routes.js';
 import { noteRouter } from './modules/notes/note.routes.js';
+import { buildDocumentRouter } from './modules/documents/document.routes.js';
 import { fail } from './lib/apiResponse.js';
 
 export function createServer(env: AppEnv, checks: HealthCheck[]): Express {
@@ -23,6 +24,7 @@ export function createServer(env: AppEnv, checks: HealthCheck[]): Express {
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/workspaces', workspaceRouter);
   app.use('/api/v1/notes', noteRouter);
+  app.use('/api/v1/documents', buildDocumentRouter(env));
 
   // Terminal error handler: every route handler calls next(err) for an
   // unanticipated error (anything not already mapped to a specific status
