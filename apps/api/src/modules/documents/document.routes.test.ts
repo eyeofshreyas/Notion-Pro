@@ -323,3 +323,93 @@ test('a malformed document id returns 404, not 500', async () => {
     .set('Authorization', `Bearer ${userAToken}`)
     .expect(404);
 });
+
+test('download of a filename ending in a backslash does not produce a malformed header', async () => {
+  const app = buildApp();
+  const userAToken = await registerAndLogin(app, 'backslash@example.com');
+  const ws = await request(app)
+    .post('/api/v1/workspaces')
+    .set('Authorization', `Bearer ${userAToken}`)
+    .send({ name: 'WS' })
+    .expect(201);
+
+  const doc = await createDocument(
+    ownerIdFromToken(userAToken),
+    {
+      workspaceId: ws.body.data.id,
+      originalFileName: 'a\\',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('hi'),
+    },
+    deps,
+  );
+
+  const res = await request(app)
+    .get(`/api/v1/documents/${doc.id}/download`)
+    .set('Authorization', `Bearer ${userAToken}`);
+  expect(res.status).toBe(200);
+  // The closing quote on the plain filename= parameter must not be escaped
+  // away by a trailing backslash — the value between the quotes must not
+  // itself end in an unescaped backslash.
+  const header = res.headers['content-disposition'];
+  const plainMatch = header.match(/filename="([^]*?)"/);
+  expect(plainMatch).not.toBeNull();
+  expect(plainMatch![1]).not.toMatch(/\\$/);
+  expect(header).toContain("filename*=UTF-8''");
+});
+
+test('download of a non-ASCII filename succeeds with an ASCII-safe plain filename and a UTF-8 extended one', async () => {
+  const app = buildApp();
+  const userAToken = await registerAndLogin(app, 'nonascii@example.com');
+  const ws = await request(app)
+    .post('/api/v1/workspaces')
+    .set('Authorization', `Bearer ${userAToken}`)
+    .send({ name: 'WS' })
+    .expect(201);
+
+  const nonAsciiName = '报告😀.txt';
+  const doc = await createDocument(
+    ownerIdFromToken(userAToken),
+    {
+      workspaceId: ws.body.data.id,
+      originalFileName: nonAsciiName,
+      mimeType: 'text/plain',
+      buffer: Buffer.from('hi'),
+    },
+    deps,
+  );
+
+  const res = await request(app)
+    .get(`/api/v1/documents/${doc.id}/download`)
+    .set('Authorization', `Bearer ${userAToken}`);
+  expect(res.status).toBe(200);
+  const header = res.headers['content-disposition'];
+  const plainMatch = header.match(/filename="([^]*?)"/);
+  expect(plainMatch).not.toBeNull();
+
+  expect(plainMatch![1]).toMatch(/^[\x20-\x7e]*$/);
+  expect(header).toContain(`filename*=UTF-8''${encodeURIComponent(nonAsciiName)}`);
+});
+
+test('uploading with more form fields than allowed is rejected with a clean 400', async () => {
+  const app = buildApp();
+  const userAToken = await registerAndLogin(app, 'toomanyfields@example.com');
+  const ws = await request(app)
+    .post('/api/v1/workspaces')
+    .set('Authorization', `Bearer ${userAToken}`)
+    .send({ name: 'WS' })
+    .expect(201);
+
+  const res = await request(app)
+    .post('/api/v1/documents')
+    .set('Authorization', `Bearer ${userAToken}`)
+    .field('workspaceId', ws.body.data.id)
+    .field('title', 'a title')
+    .field('extraField', 'this pushes the field count past the limit')
+    .attach('file', Buffer.from('plain text content'), {
+      filename: 'notes.txt',
+      contentType: 'text/plain',
+    });
+  expect(res.status).toBe(400);
+  expect(res.body.error.code).toBe('VALIDATION_ERROR');
+});

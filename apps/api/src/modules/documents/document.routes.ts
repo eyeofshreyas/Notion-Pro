@@ -69,14 +69,19 @@ function handleServiceError(err: unknown, res: Response, next: NextFunction): vo
 }
 
 // RFC 6266's plain `filename=` parameter is a quoted string with no escape
-// for `"` and no defined handling for control characters, and
-// originalFileName is attacker-controlled (whatever the uploader's client
-// sent) — strip both before interpolating it. `filename*=UTF-8''<percent>`
-// (RFC 5987) carries the exact original name losslessly for clients that
-// support it.
+// for `"` or `\` (the quoted-string escape character itself) and no defined
+// handling for control characters, and originalFileName is
+// attacker-controlled (whatever the uploader's client sent) — strip all
+// three before interpolating it. A trailing bare `\` would otherwise escape
+// the closing quote and produce a malformed header. Node's http module also
+// throws ERR_INVALID_CHAR on setHeader if the value contains anything
+// outside printable ASCII, so any remaining non-ASCII codepoint (not just
+// adversarial input — a perfectly normal non-English filename) is swapped
+// for `_` as well. `filename*=UTF-8''<percent>` (RFC 5987) carries the exact
+// original name losslessly for clients that support it.
 function contentDispositionFor(originalFileName: string): string {
   // eslint-disable-next-line no-control-regex
-  const asciiSafe = originalFileName.replace(/[\x00-\x1f"]/g, '');
+  const asciiSafe = originalFileName.replace(/[\x00-\x1f"\\]/g, '').replace(/[^\x20-\x7e]/g, '_');
   const encoded = encodeURIComponent(originalFileName);
   return `attachment; filename="${asciiSafe}"; filename*=UTF-8''${encoded}`;
 }
@@ -100,7 +105,18 @@ export function buildDocumentRouter(env: DocumentRouterEnv): Router {
 
   const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: env.MAX_UPLOAD_SIZE_BYTES },
+    // Bounded independently of fileSize — a multipart body can exhaust
+    // memory via many/huge non-file fields before the file-size limit is
+    // ever checked. This route's form has exactly `workspaceId` and
+    // optional `title`, so `files`/`fields` stay tight.
+    limits: {
+      fileSize: env.MAX_UPLOAD_SIZE_BYTES,
+      files: 1,
+      fields: 2,
+      fieldSize: 4096,
+      fieldNameSize: 100,
+      fieldNestingDepth: 0,
+    },
     fileFilter: (_req, file, cb) => {
       cb(null, SUPPORTED_MIME_TYPES.includes(file.mimetype));
     },
@@ -147,8 +163,17 @@ export function buildDocumentRouter(env: DocumentRouterEnv): Router {
     // here instead of letting it fall into Express's default error path,
     // which would respond outside the ApiResponse envelope.
     upload.single('file')(req, res, (err: unknown) => {
-      if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
-        fail(res, 400, 'File too large', 'FILE_TOO_LARGE');
+      if (err instanceof multer.MulterError) {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+          fail(res, 400, 'File too large', 'FILE_TOO_LARGE');
+          return;
+        }
+        // Every other multer limit (field count, field name/value size,
+        // part count, unexpected file, ...) is a malformed/oversized
+        // request, not a server error — map the whole family to the same
+        // envelope instead of enumerating codes one by one and risking a
+        // newly-possible code falling through to next() as an unhandled 500.
+        fail(res, 400, 'Invalid upload details', 'VALIDATION_ERROR');
         return;
       }
       if (err) {
