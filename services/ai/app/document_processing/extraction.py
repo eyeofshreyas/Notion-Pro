@@ -1,4 +1,5 @@
 import io
+import logging
 import re
 import threading
 import zipfile
@@ -86,12 +87,19 @@ def extract_text(file_bytes: bytes, mime_type: str) -> ExtractedDocument:
 
 def _extract_pdf(file_bytes: bytes) -> tuple[list[tuple[int | None, str]], int]:
     try:
+        # Nested (not combined `with A, B:`) so there's no ambiguity about
+        # ordering: doc's own native teardown (fitz.Document.__exit__, i.e.
+        # close()) must happen BEFORE the lock releases, since that teardown
+        # is itself unsafe to run concurrently with another thread's fitz
+        # call - the same hazard this lock exists to prevent in the first
+        # place, just at the end of the object's life instead of the start.
         with _FITZ_LOCK:
-            doc = fitz.open(stream=file_bytes, filetype="pdf")
-            units = [(i + 1, page.get_text()) for i, page in enumerate(doc)]
-            page_count = doc.page_count
+            with fitz.open(stream=file_bytes, filetype="pdf") as doc:
+                units = [(i + 1, page.get_text()) for i, page in enumerate(doc)]
+                page_count = doc.page_count
     except Exception as exc:
-        raise ExtractionError(f"Failed to parse PDF: {exc}") from exc
+        logging.warning("Failed to parse PDF: %s", exc)
+        raise ExtractionError("Unable to read PDF file") from exc
     return units, page_count
 
 
@@ -101,7 +109,8 @@ def _extract_docx(file_bytes: bytes) -> tuple[list[tuple[int | None, str]], None
         doc = Document(io.BytesIO(file_bytes))
         text = "\n".join(p.text for p in doc.paragraphs)
     except Exception as exc:
-        raise ExtractionError(f"Failed to parse DOCX: {exc}") from exc
+        logging.warning("Failed to parse DOCX: %s", exc)
+        raise ExtractionError("Unable to read DOCX file") from exc
     return [(None, text)], None
 
 
@@ -118,10 +127,12 @@ def _check_docx_zip_bounds(file_bytes: bytes) -> None:
         with zipfile.ZipFile(io.BytesIO(file_bytes)) as archive:
             infos = archive.infolist()
             if len(infos) > _MAX_DOCX_ZIP_ENTRIES:
-                raise ExtractionError(
-                    f"DOCX has too many zip entries "
-                    f"({len(infos)} > {_MAX_DOCX_ZIP_ENTRIES})"
+                logging.warning(
+                    "DOCX has too many zip entries (%d > %d)",
+                    len(infos),
+                    _MAX_DOCX_ZIP_ENTRIES,
                 )
+                raise ExtractionError("File exceeds processing limits")
 
             total_uncompressed = 0
             for info in infos:
@@ -129,17 +140,21 @@ def _check_docx_zip_bounds(file_bytes: bytes) -> None:
                     zipfile.ZIP_STORED,
                     zipfile.ZIP_DEFLATED,
                 ):
-                    raise ExtractionError(
-                        f"DOCX entry {info.filename!r} uses unsupported "
-                        f"compression type {info.compress_type}"
+                    logging.warning(
+                        "DOCX entry %r uses unsupported compression type %s",
+                        info.filename,
+                        info.compress_type,
                     )
+                    raise ExtractionError("Unable to read DOCX file")
                 with archive.open(info) as entry:
                     while chunk := entry.read(_DOCX_ZIP_CHUNK_SIZE):
                         total_uncompressed += len(chunk)
                         if total_uncompressed > _MAX_DOCX_UNCOMPRESSED_BYTES:
-                            raise ExtractionError(
-                                f"DOCX uncompressed size exceeds the "
-                                f"{_MAX_DOCX_UNCOMPRESSED_BYTES} byte limit"
+                            logging.warning(
+                                "DOCX uncompressed size exceeds the %d byte limit",
+                                _MAX_DOCX_UNCOMPRESSED_BYTES,
                             )
+                            raise ExtractionError("File exceeds processing limits")
     except zipfile.BadZipFile as exc:
-        raise ExtractionError(f"Failed to parse DOCX: {exc}") from exc
+        logging.warning("Failed to parse DOCX: %s", exc)
+        raise ExtractionError("Unable to read DOCX file") from exc
