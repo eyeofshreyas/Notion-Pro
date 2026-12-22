@@ -30,7 +30,7 @@ const userSchema = new Schema<IUser>(
         return ret;
       },
     },
-  }
+  },
 );
 
 export const User = model<IUser>('User', userSchema);
