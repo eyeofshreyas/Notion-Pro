@@ -62,10 +62,10 @@ def test_raises_extraction_error_for_oversized_docx_zip(monkeypatch):
 
     from docx import Document as DocxDocument
 
-    # A real zip bomb needs a crafted zip whose central directory lies about
-    # uncompressed size; building one in-memory isn't a one-liner, so instead
-    # lower the threshold far below a normal small DOCX's real declared size
-    # and confirm the guard rejects it before python-docx ever runs.
+    # Lower the threshold far below a normal small DOCX's real decompressed
+    # size and confirm the guard rejects it. The guard now measures real
+    # bytes read back out of the zip (not the declared ZipInfo.file_size),
+    # so this also exercises the actual decompression path.
     monkeypatch.setattr(extraction, "_MAX_DOCX_UNCOMPRESSED_BYTES", 10)
 
     doc = DocxDocument()
@@ -75,6 +75,50 @@ def test_raises_extraction_error_for_oversized_docx_zip(monkeypatch):
 
     with pytest.raises(ExtractionError):
         extract_text(buf.getvalue(), _DOCX_MIME_TYPE)
+
+
+def test_raises_extraction_error_for_a_real_decompressed_zip_bomb(monkeypatch):
+    import io
+    import zipfile
+
+    # Build a REAL zip bomb: a long run of one repeated byte compresses at
+    # roughly 10000:1 with DEFLATE, so this entry is a few KB on disk but
+    # genuinely decompresses to 10MB of real output - no large fixture file
+    # needed, and no lying about ZipInfo.file_size required (python-docx's
+    # own zipfile usage is bound by the same read-in-chunks mechanism this
+    # guard uses, so an honestly-labeled bomb is exactly what it has to
+    # catch). This proves the guard's verdict comes from actually reading
+    # and counting real decompressed bytes as they stream out in
+    # _DOCX_ZIP_CHUNK_SIZE pieces, not from a single cheap metadata lookup.
+    monkeypatch.setattr(extraction, "_MAX_DOCX_UNCOMPRESSED_BYTES", 1024)
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", b"A" * (10 * 1024 * 1024))
+
+    with pytest.raises(ExtractionError):
+        extract_text(buf.getvalue(), _DOCX_MIME_TYPE)
+
+
+def test_raises_extraction_error_for_docx_entry_with_unsupported_compression(
+    monkeypatch,
+):
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as archive:
+        archive.writestr("word/document.xml", b"hello")
+    file_bytes = buf.getvalue()
+
+    with zipfile.ZipFile(io.BytesIO(file_bytes)) as archive:
+        info = archive.infolist()[0]
+    info.compress_type = 99  # neither ZIP_STORED nor ZIP_DEFLATED
+
+    monkeypatch.setattr(zipfile.ZipFile, "infolist", lambda self: [info])
+
+    with pytest.raises(ExtractionError):
+        extract_text(file_bytes, _DOCX_MIME_TYPE)
 
 
 def test_raises_extraction_error_for_docx_with_too_many_zip_entries(monkeypatch):

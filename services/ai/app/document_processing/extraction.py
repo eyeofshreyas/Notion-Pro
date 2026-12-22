@@ -15,16 +15,29 @@ SUPPORTED_MIME_TYPES = ("application/pdf", _DOCX_MIME_TYPE, "text/plain")
 
 _RUNS_OF_BLANK_LINES = re.compile(r"\n{3,}")
 
-# DOCX is a zip container. A crafted file can declare a tiny on-disk size but
-# an enormous uncompressed size (a "zip bomb"), which would blow up memory
-# inside python-docx well before any request-level CPU timeout notices -
-# this is memory pressure, not CPU time. Check the zip's own declared sizes
-# before handing the bytes to python-docx. A legitimate DOCX has on the
-# order of tens of internal entries (document.xml, styles, a few rels/media
-# files) and nowhere near a gigabyte of text content, so these limits are
-# generous for real documents while still catching a bomb early.
-_MAX_DOCX_UNCOMPRESSED_BYTES = 500 * 1024 * 1024  # 500 MB
+# DOCX is a zip container. A crafted file can be tiny on disk but expand to
+# an enormous amount of real content (a "zip bomb" - plain repetition
+# compresses at 1000:1+ with DEFLATE), which would blow up memory inside
+# python-docx well before any request-level CPU timeout notices - this is
+# memory pressure, not CPU time. ZipInfo.file_size is metadata read straight
+# from the zip's central directory - attacker-supplied, same as every other
+# header field - so a check that only sums file_size without ever opening
+# the entries is trusting a number the file itself provided instead of
+# verifying it. The guard below does not read that field at all for the
+# size decision; it measures real decompressed bytes by streaming each
+# entry through zf.open() in fixed chunks and bailing the instant the
+# running total crosses the cap, so memory is bounded by one chunk at a
+# time, never a full entry, and the verdict never depends on metadata being
+# honest.
+#
+# Lowered from the previous 500 MB (declared-size) cap now that this is a
+# real-bytes measurement: python-docx hands the decompressed document.xml to
+# lxml, which can multiply the raw XML's in-memory footprint several-fold
+# (DOM nodes, text buffers, etc.), so 200 MB of real decompressed XML still
+# leaves comfortable headroom under a typical container memory limit.
+_MAX_DOCX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024  # 200 MB of real decompressed bytes
 _MAX_DOCX_ZIP_ENTRIES = 2000
+_DOCX_ZIP_CHUNK_SIZE = 65536
 
 
 class ExtractionError(Exception):
@@ -81,21 +94,40 @@ def _extract_docx(file_bytes: bytes) -> tuple[list[tuple[int | None, str]], None
 
 
 def _check_docx_zip_bounds(file_bytes: bytes) -> None:
-    """Reject an oversized or over-populated DOCX zip before python-docx parses it."""
+    """Reject an oversized, over-populated, or exotically-compressed DOCX zip
+    before python-docx parses it.
+
+    Measures REAL decompressed bytes (not the attacker-controlled declared
+    ZipInfo.file_size) by streaming each entry through zf.open() in fixed
+    chunks, so at no point does this hold more than one chunk of actual
+    decompressed data in memory while proving the real total stays under cap.
+    """
     try:
         with zipfile.ZipFile(io.BytesIO(file_bytes)) as archive:
             infos = archive.infolist()
+            if len(infos) > _MAX_DOCX_ZIP_ENTRIES:
+                raise ExtractionError(
+                    f"DOCX has too many zip entries "
+                    f"({len(infos)} > {_MAX_DOCX_ZIP_ENTRIES})"
+                )
+
+            total_uncompressed = 0
+            for info in infos:
+                if info.compress_type not in (
+                    zipfile.ZIP_STORED,
+                    zipfile.ZIP_DEFLATED,
+                ):
+                    raise ExtractionError(
+                        f"DOCX entry {info.filename!r} uses unsupported "
+                        f"compression type {info.compress_type}"
+                    )
+                with archive.open(info) as entry:
+                    while chunk := entry.read(_DOCX_ZIP_CHUNK_SIZE):
+                        total_uncompressed += len(chunk)
+                        if total_uncompressed > _MAX_DOCX_UNCOMPRESSED_BYTES:
+                            raise ExtractionError(
+                                f"DOCX uncompressed size exceeds the "
+                                f"{_MAX_DOCX_UNCOMPRESSED_BYTES} byte limit"
+                            )
     except zipfile.BadZipFile as exc:
         raise ExtractionError(f"Failed to parse DOCX: {exc}") from exc
-
-    if len(infos) > _MAX_DOCX_ZIP_ENTRIES:
-        raise ExtractionError(
-            f"DOCX has too many zip entries ({len(infos)} > {_MAX_DOCX_ZIP_ENTRIES})"
-        )
-
-    total_uncompressed = sum(info.file_size for info in infos)
-    if total_uncompressed > _MAX_DOCX_UNCOMPRESSED_BYTES:
-        raise ExtractionError(
-            f"DOCX uncompressed size ({total_uncompressed} bytes) exceeds the "
-            f"{_MAX_DOCX_UNCOMPRESSED_BYTES} byte limit"
-        )
