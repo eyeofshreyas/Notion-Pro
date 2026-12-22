@@ -20,7 +20,25 @@ function buildAuthenticatedStore() {
   return store;
 }
 
-test('renders the app heading at / when authenticated', () => {
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+test('renders the app heading at / when authenticated', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      jsonResponse(200, { success: true, data: { id: '1', name: 'A', email: 'a@b.com' } }),
+    ),
+  );
+
   render(
     <Provider store={buildAuthenticatedStore()}>
       <MemoryRouter initialEntries={['/']}>
@@ -28,5 +46,5 @@ test('renders the app heading at / when authenticated', () => {
       </MemoryRouter>
     </Provider>,
   );
-  expect(screen.getByRole('heading', { name: 'Notion Pro' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Notion Pro' })).toBeInTheDocument();
 });

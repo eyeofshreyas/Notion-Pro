@@ -1,6 +1,12 @@
 import type { ApiResponse } from '@notion-pro/shared-types';
 import { apiClient, readCsrfToken } from './apiClient';
-import { setCredentials, clearCredentials, type UserDTO } from '../store/authSlice';
+import type { RootState } from '../store/store';
+import {
+  setCredentials,
+  clearCredentials,
+  selectAccessToken,
+  type UserDTO,
+} from '../store/authSlice';
 
 interface RegisterRequest {
   name: string;
@@ -74,6 +80,21 @@ export const authApi = apiClient.injectEndpoints({
     getMe: builder.query<UserDTO, void>({
       query: () => '/auth/me',
       transformResponse: (response: ApiResponse<UserDTO>) => unwrap(response),
+      async onQueryStarted(_args, { dispatch, queryFulfilled, getState }) {
+        try {
+          const { data: user } = await queryFulfilled;
+          // Only the access token obtained via login/silent-refresh proves a
+          // real session — if that's missing here, there's nothing to attach
+          // this user to, so don't fabricate credentials from the response.
+          const accessToken = selectAccessToken(getState() as RootState);
+          if (accessToken) {
+            dispatch(setCredentials({ accessToken, user }));
+          }
+        } catch {
+          // Caller/App bootstrap handles the failure via the query's own
+          // isError state — an unauthenticated visitor just stays logged out.
+        }
+      },
     }),
   }),
 });
