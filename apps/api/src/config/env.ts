@@ -17,6 +17,8 @@ const envSchema = z.object({
   // no proxy. Setting it is a deployment-topology decision (Phase 9,
   // once there's a real reverse proxy in front of the API) — wiring only.
   TRUST_PROXY_HOPS: z.coerce.number().optional(),
+  MAX_UPLOAD_SIZE_BYTES: z.coerce.number().default(20971520),
+  STORAGE_LOCAL_DIR: z.string().default('./data/uploads'),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
