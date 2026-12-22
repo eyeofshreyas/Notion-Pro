@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { useAutosave } from './useAutosave';
 
@@ -55,6 +56,26 @@ test('flushes a pending debounced save on unmount instead of dropping it', () =>
   rerender({ value: 'ab' });
   // Unmount well inside the 800ms debounce window — the timer never fires.
   unmount();
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledWith('ab');
+  vi.useRealTimers();
+});
+
+test('still debounces normally under StrictMode mount/cleanup/remount replay', () => {
+  vi.useFakeTimers();
+  const save = vi.fn().mockResolvedValue(undefined);
+  const { rerender } = renderHook(({ value }) => useAutosave(value, save, { delayMs: 800 }), {
+    initialProps: { value: 'a' },
+    wrapper: StrictMode,
+  });
+  // StrictMode's dev-only double-invoke mounts, cleans up, and remounts this
+  // hook's effects once before settling — if `mountedRef` isn't reset on the
+  // remount, it's stuck `false` forever and every ordinary rerender below
+  // would misread as a real unmount and flush immediately, defeating the
+  // debounce entirely.
+  rerender({ value: 'ab' });
+  expect(save).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(800);
   expect(save).toHaveBeenCalledTimes(1);
   expect(save).toHaveBeenCalledWith('ab');
   vi.useRealTimers();

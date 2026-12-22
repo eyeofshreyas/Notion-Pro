@@ -47,6 +47,11 @@ export function useAutosave<T>(
   latestValueRef.current = value;
 
   useEffect(() => {
+    // Reset on every (re)mount, not just on initial render — StrictMode's
+    // dev-only mount/cleanup/remount replay would otherwise leave this
+    // stuck at `false` after the simulated unmount, since only the cleanup
+    // below ever used to touch it.
+    mountedRef.current = true;
     return () => {
       mountedRef.current = false;
     };
