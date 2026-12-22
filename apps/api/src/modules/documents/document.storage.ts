@@ -48,13 +48,21 @@ export class LocalFileStorage implements FileStorage {
     this.validateStorageKey(storageKey);
     await this.ensureInitialized();
     const filePath = path.join(this.baseDir, storageKey);
-    return await fs.readFile(filePath);
+    try {
+      return await fs.readFile(filePath);
+    } catch (error) {
+      throw new Error('document not found', { cause: error });
+    }
   }
 
   async delete(storageKey: string): Promise<void> {
     this.validateStorageKey(storageKey);
     await this.ensureInitialized();
     const filePath = path.join(this.baseDir, storageKey);
-    await fs.unlink(filePath);
+    try {
+      await fs.unlink(filePath);
+    } catch (error) {
+      throw new Error('document not found', { cause: error });
+    }
   }
 }
