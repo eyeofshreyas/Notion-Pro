@@ -9,6 +9,7 @@ import {
   updateWorkspace,
   deleteWorkspace,
   WorkspaceNotFoundError,
+  WorkspaceNotEmptyError,
 } from './workspace.service.js';
 
 // `.strict()` for the same reason auth.routes.ts uses it: a crafted body like
@@ -109,6 +110,10 @@ workspaceRouter.delete('/:id', async (req, res, next) => {
   } catch (err) {
     if (err instanceof WorkspaceNotFoundError) {
       fail(res, 404, err.message, 'WORKSPACE_NOT_FOUND');
+      return;
+    }
+    if (err instanceof WorkspaceNotEmptyError) {
+      fail(res, 409, err.message, 'WORKSPACE_NOT_EMPTY');
       return;
     }
     next(err);

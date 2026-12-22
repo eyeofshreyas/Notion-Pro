@@ -5,9 +5,11 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import request from 'supertest';
 import { authRouter } from '../auth/auth.routes.js';
 import { workspaceRouter } from './workspace.routes.js';
+import { noteRouter } from '../notes/note.routes.js';
 import { User } from '../auth/user.model.js';
 import { Session } from '../auth/session.model.js';
 import { Workspace } from './workspace.model.js';
+import { Note } from '../notes/note.model.js';
 
 let mongod: MongoMemoryServer;
 let ipCounter = 0;
@@ -23,6 +25,7 @@ function buildApp() {
   });
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/workspaces', workspaceRouter);
+  app.use('/api/v1/notes', noteRouter);
   return app;
 }
 
@@ -52,6 +55,7 @@ afterEach(async () => {
   await User.deleteMany({});
   await Session.deleteMany({});
   await Workspace.deleteMany({});
+  await Note.deleteMany({});
 });
 
 test('workspace endpoints require authentication', async () => {
@@ -152,6 +156,35 @@ test('a malformed workspace id returns 404, not 500', async () => {
     .get('/api/v1/workspaces/not-a-valid-id')
     .set('Authorization', `Bearer ${token}`)
     .expect(404);
+});
+
+test('deleting a workspace that still has notes in it returns 409, not a silent cascade', async () => {
+  const app = buildApp();
+  const token = await registerAndLogin(app, 'owner4@example.com');
+
+  const workspace = await request(app)
+    .post('/api/v1/workspaces')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ name: 'Has pages' })
+    .expect(201);
+
+  await request(app)
+    .post('/api/v1/notes')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ workspaceId: workspace.body.data.id, title: 'A page' })
+    .expect(201);
+
+  const res = await request(app)
+    .delete(`/api/v1/workspaces/${workspace.body.data.id}`)
+    .set('Authorization', `Bearer ${token}`)
+    .expect(409);
+  expect(res.body.error.code).toBe('WORKSPACE_NOT_EMPTY');
+
+  // Refused, not cascaded.
+  await request(app)
+    .get(`/api/v1/workspaces/${workspace.body.data.id}`)
+    .set('Authorization', `Bearer ${token}`)
+    .expect(200);
 });
 
 test('listWorkspaces only returns the authenticated user own workspaces', async () => {

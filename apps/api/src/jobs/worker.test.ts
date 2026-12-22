@@ -1,7 +1,10 @@
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { AppEnv } from '../config/env';
 import { createWorker } from './worker';
+import { Document } from '../modules/documents/document.model';
 
 vi.mock('bullmq', () => ({
   Worker: vi.fn(function () {
@@ -24,9 +27,28 @@ const testEnv: AppEnv = {
   JWT_REFRESH_SECRET: 'b',
   AI_SERVICE_URL: 'http://localhost:8000',
   INTERNAL_SERVICE_SECRET: 'c',
+  STORAGE_LOCAL_DIR: './data/uploads',
+  MAX_UPLOAD_SIZE_BYTES: 20971520,
 };
 
-test('createWorker constructs a BullMQ Worker for the phase1-noop queue', () => {
+let mongod: MongoMemoryServer;
+
+beforeAll(async () => {
+  mongod = await MongoMemoryServer.create();
+  await mongoose.connect(mongod.getUri());
+});
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongod.stop();
+});
+
+afterEach(async () => {
+  await Document.deleteMany({});
+  vi.clearAllMocks();
+});
+
+test('createWorker constructs a BullMQ Worker for the document-ingest queue', () => {
   createWorker(testEnv);
 
   // ioredis owns REDIS_URL parsing — no manual host/port reconstruction,
@@ -38,7 +60,7 @@ test('createWorker constructs a BullMQ Worker for the phase1-noop queue', () => 
 
   const redisInstance = vi.mocked(Redis).mock.instances[0];
   expect(Worker).toHaveBeenCalledWith(
-    'phase1-noop',
+    'document-ingest',
     expect.any(Function),
     expect.objectContaining({ connection: redisInstance }),
   );
@@ -56,4 +78,68 @@ test('disconnects its own redis connection when the worker closes', () => {
   closedCall?.[1]();
 
   expect(redisInstance.disconnect).toHaveBeenCalled();
+});
+
+function getOnFailedHandler(worker: Worker): (job: unknown, err: Error) => Promise<void> {
+  const call = vi.mocked(worker.on).mock.calls.find(([event]) => event === 'failed') as
+    [string, (job: unknown, err: Error) => Promise<void>] | undefined;
+  if (!call) throw new Error('worker did not register a failed handler');
+  return call[1];
+}
+
+test('writes the document failed only once BullMQ has exhausted all attempts', async () => {
+  const doc = await Document.create({
+    ownerId: 'u1',
+    workspaceId: 'w1',
+    title: 'T',
+    originalFileName: 'a.txt',
+    mimeType: 'text/plain',
+    sizeBytes: 2,
+    storageKey: 'k',
+    status: 'processing',
+    chunkCount: 0,
+  });
+  const worker = createWorker(testEnv);
+  const onFailed = getOnFailedHandler(worker);
+  const job = { data: { documentId: doc.id }, attemptsMade: 3, opts: { attempts: 3 } };
+  await onFailed(job, new Error('ECONNREFUSED'));
+  const updated = await Document.findById(doc.id);
+  expect(updated!.status).toBe('failed');
+  // The raw error message is never written to a user-visible field — only
+  // a fixed, generic message. The real error is logged server-side instead.
+  expect(updated!.processingError).toBe('Document processing failed after multiple attempts');
+});
+
+test('a failure while recording the exhausted-retry failure does not throw', async () => {
+  const worker = createWorker(testEnv);
+  const onFailed = getOnFailedHandler(worker);
+  // An invalid ObjectId makes Document.updateOne throw a CastError —
+  // BullMQ's emit() doesn't catch a listener's rejection, so the handler
+  // must swallow this itself rather than let it propagate.
+  const job = {
+    data: { documentId: 'not-a-valid-object-id' },
+    attemptsMade: 3,
+    opts: { attempts: 3 },
+  };
+  await expect(onFailed(job, new Error('ECONNREFUSED'))).resolves.toBeUndefined();
+});
+
+test('leaves the document processing while BullMQ still has retries left', async () => {
+  const doc = await Document.create({
+    ownerId: 'u1',
+    workspaceId: 'w1',
+    title: 'T',
+    originalFileName: 'a.txt',
+    mimeType: 'text/plain',
+    sizeBytes: 2,
+    storageKey: 'k',
+    status: 'processing',
+    chunkCount: 0,
+  });
+  const worker = createWorker(testEnv);
+  const onFailed = getOnFailedHandler(worker);
+  const job = { data: { documentId: doc.id }, attemptsMade: 1, opts: { attempts: 3 } };
+  await onFailed(job, new Error('ECONNREFUSED'));
+  const updated = await Document.findById(doc.id);
+  expect(updated!.status).toBe('processing');
 });

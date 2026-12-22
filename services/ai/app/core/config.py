@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     openai_api_key: str
     openai_chat_model: str
     openai_embedding_model: str
+    chunk_size: int = 1000
+    chunk_overlap: int = 150
+    embedding_dimensions: int = 1536
+    qdrant_collection: str = "knowledge_chunks"
 
 
 @lru_cache

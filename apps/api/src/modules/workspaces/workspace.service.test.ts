@@ -7,8 +7,11 @@ import {
   updateWorkspace,
   deleteWorkspace,
   WorkspaceNotFoundError,
+  WorkspaceNotEmptyError,
 } from './workspace.service';
 import { Workspace } from './workspace.model';
+import { createNote } from '../notes/note.service';
+import { Note } from '../notes/note.model';
 
 let mongod: MongoMemoryServer;
 
@@ -24,6 +27,7 @@ afterAll(async () => {
 
 afterEach(async () => {
   await Workspace.deleteMany({});
+  await Note.deleteMany({});
 });
 
 test('createWorkspace stores a workspace scoped to its owner', async () => {
@@ -98,4 +102,13 @@ test('deleteWorkspace removes a workspace owned by the caller', async () => {
   const ws = await createWorkspace('user-A', { name: "Alice's workspace" });
   await deleteWorkspace('user-A', ws.id);
   await expect(getWorkspace('user-A', ws.id)).rejects.toThrow(WorkspaceNotFoundError);
+});
+
+test('deleteWorkspace refuses to delete a workspace that still has notes in it', async () => {
+  const ws = await createWorkspace('user-A', { name: "Alice's workspace" });
+  await createNote('user-A', { workspaceId: ws.id, title: 'A page' });
+
+  await expect(deleteWorkspace('user-A', ws.id)).rejects.toThrow(WorkspaceNotEmptyError);
+  // Refused, not cascaded — the workspace is still there afterward.
+  await expect(getWorkspace('user-A', ws.id)).resolves.toBeDefined();
 });

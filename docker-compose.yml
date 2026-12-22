@@ -84,6 +84,8 @@ services:
     command: ["npm", "run", "dev:worker"]
     env_file: .env
     depends_on:
+      mongo-init:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
 

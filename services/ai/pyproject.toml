@@ -8,11 +8,15 @@ dependencies = [
     "pydantic-settings>=2.5",
     "uvicorn>=0.32",
     "httpx2>=2.13",
+    "pymupdf>=1.24",
+    "python-docx>=1.1",
+    "python-multipart>=0.0.12",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.3",
+    "pytest-mock>=3.14",
     "ruff>=0.7",
 ]
 
@@ -30,6 +34,7 @@ include = ["app*"]
 select = ["E", "F", "B", "BLE", "I"]
 
 [tool.ruff.lint.flake8-bugbear]
-# FastAPI's dependency-injection pattern relies on calling Depends() in a
-# parameter default, which is otherwise a legitimate bug for mutable defaults.
-extend-immutable-calls = ["fastapi.Depends"]
+# FastAPI's dependency-injection pattern relies on calling Depends()/File()/
+# Form() in a parameter default, which is otherwise a legitimate bug for
+# mutable defaults.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.File", "fastapi.Form"]

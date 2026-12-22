@@ -191,6 +191,56 @@ test('shows an error and keeps the workspace listed when delete fails', async ()
   expect(deleteButton).not.toBeDisabled();
 });
 
+test('shows a clear message when deleting a non-empty workspace is refused', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? 'GET')
+      ).toUpperCase();
+
+      if (url.includes('/workspaces') && method === 'GET') {
+        return jsonResponse(200, {
+          success: true,
+          data: { items: [workspace('1', 'Alpha')], nextCursor: null },
+        });
+      }
+
+      if (url.includes('/workspaces/1') && method === 'DELETE') {
+        return jsonResponse(409, {
+          success: false,
+          error: { message: 'Workspace still has notes in it', code: 'WORKSPACE_NOT_EMPTY' },
+        });
+      }
+
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  render(
+    <Provider store={buildStore()}>
+      <MemoryRouter initialEntries={['/workspaces']}>
+        <WorkspacesPage />
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  await waitFor(() => {
+    expect(screen.getByText('Alpha')).toBeInTheDocument();
+  });
+
+  const alphaRow = screen.getByText('Alpha').closest('li')!;
+  fireEvent.click(within(alphaRow).getByRole('button', { name: 'Delete' }));
+
+  await waitFor(() => {
+    expect(
+      within(alphaRow).getByText('This workspace still has pages in it. Move or trash them first.'),
+    ).toBeInTheDocument();
+  });
+  expect(screen.getByText('Alpha')).toBeInTheDocument();
+});
+
 test('shows an error and stays in edit mode when renaming a workspace fails', async () => {
   vi.stubGlobal(
     'fetch',

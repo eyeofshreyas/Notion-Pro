@@ -1,0 +1,189 @@
+import { useMemo } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useListNotesQuery, useCreateNoteMutation, type NoteDTO } from '../../services/notesApi';
+import { Button } from '../../components/ui/button';
+
+// Absolute paths rather than relative `<Link to={note.id}>`: NotesSidebar is
+// rendered once, inside NotesLayout, which is itself the element for the
+// `/workspaces/:workspaceId` route — not for the nested `notes/:noteId`
+// route. A relative link from here resolves against that parent route, not
+// the deeper "notes/" segment, so it has to be spelled out in full to land
+// on the right child route regardless of which child is currently showing.
+function noteHref(workspaceId: string, noteId: string): string {
+  return `/workspaces/${workspaceId}/notes/${noteId}`;
+}
+
+function buildChildrenMap(items: NoteDTO[]): Map<string, NoteDTO[]> {
+  const map = new Map<string, NoteDTO[]>();
+  for (const note of items) {
+    if (note.parentId === null) continue;
+    const siblings = map.get(note.parentId) ?? [];
+    siblings.push(note);
+    map.set(note.parentId, siblings);
+  }
+  return map;
+}
+
+function NoteTreeItem({
+  note,
+  workspaceId,
+  childrenMap,
+  onCreateChild,
+  isCreatingChild,
+}: {
+  note: NoteDTO;
+  workspaceId: string;
+  childrenMap: Map<string, NoteDTO[]>;
+  onCreateChild: (parentId: string) => void;
+  isCreatingChild: boolean;
+}) {
+  const children = childrenMap.get(note.id) ?? [];
+  return (
+    <li>
+      <div className="flex items-center gap-1">
+        <Link
+          to={noteHref(workspaceId, note.id)}
+          className="block flex-1 rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft"
+        >
+          {note.title}
+        </Link>
+        <button
+          type="button"
+          aria-label={`New sub-page under ${note.title}`}
+          disabled={isCreatingChild}
+          onClick={() => onCreateChild(note.id)}
+          className="rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text disabled:opacity-50"
+        >
+          +
+        </button>
+      </div>
+      {children.length > 0 && (
+        <ul className="ml-4 flex flex-col gap-1">
+          {children.map((child) => (
+            <NoteTreeItem
+              key={child.id}
+              note={child}
+              workspaceId={workspaceId}
+              childrenMap={childrenMap}
+              onCreateChild={onCreateChild}
+              isCreatingChild={isCreatingChild}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
+  const { data, isLoading, error, refetch } = useListNotesQuery({
+    workspaceId,
+    status: 'active',
+  });
+  // `isFavorite: true` already defaults to status "active" server-side
+  // (note.service.ts), but the extra client-side filter below means this
+  // section can never show a stale/mis-scoped row even if that default ever
+  // changes — same defense-in-depth the IDOR-scoped routes elsewhere in this
+  // app already favor over trusting a single layer.
+  const { data: favoritesData } = useListNotesQuery({ workspaceId, isFavorite: true });
+  const [createNote, { isLoading: isCreating, error: createError }] = useCreateNoteMutation();
+  const navigate = useNavigate();
+
+  const childrenMap = useMemo(() => buildChildrenMap(data?.items ?? []), [data]);
+  const roots = useMemo(() => {
+    const items = data?.items ?? [];
+    const ids = new Set(items.map((note) => note.id));
+    // A note whose parentId doesn't resolve to any note in this active-status
+    // fetch (parent archived/trashed, no cascade) still needs a way to reach
+    // it from the sidebar, so treat it as a root too instead of dropping it.
+    return items.filter((note) => note.parentId === null || !ids.has(note.parentId));
+  }, [data]);
+
+  // Flat, not nested — a favorited note stays listed here regardless of how
+  // deep it sits in the tree above.
+  const favorites = useMemo(
+    () => (favoritesData?.items ?? []).filter((note) => note.isFavorite),
+    [favoritesData],
+  );
+
+  // Shared by both the top-level "new page" button and each row's "new
+  // sub-page" affordance — only `parentId` differs between the two callers.
+  async function createAndNavigate(parentId: string | null) {
+    try {
+      const created = await createNote({
+        workspaceId,
+        title: 'Untitled',
+        ...(parentId ? { parentId } : {}),
+      }).unwrap();
+      // apiClient has no tagTypes wired up for cache invalidation, so pull
+      // the list again explicitly, the same way WorkspacesPage does.
+      await refetch();
+      navigate(noteHref(workspaceId, created.id));
+    } catch {
+      // `createError` below surfaces the failure.
+    }
+  }
+
+  return (
+    <nav className="flex w-64 shrink-0 flex-col gap-4 border-r border-border bg-surface p-4">
+      <Button
+        type="button"
+        size="sm"
+        disabled={isCreating}
+        onClick={() => void createAndNavigate(null)}
+      >
+        {isCreating ? 'Creating…' : '+ New page'}
+      </Button>
+
+      {createError && <p className="text-sm text-red-600">Could not create page. Try again.</p>}
+
+      {favorites.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <p className="px-2 text-xs font-semibold uppercase text-text-muted">Favorites</p>
+          <ul className="flex flex-col gap-1">
+            {favorites.map((note) => (
+              <li key={note.id}>
+                <Link
+                  to={noteHref(workspaceId, note.id)}
+                  className="block rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft"
+                >
+                  {note.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {isLoading && <p className="px-2 text-sm text-text-muted">Loading…</p>}
+
+      {!isLoading && error && (
+        <p className="px-2 text-sm text-red-600">Could not load pages. Try again.</p>
+      )}
+
+      {!isLoading && !error && roots.length === 0 && (
+        <p className="px-2 text-sm text-text-muted">No pages yet</p>
+      )}
+
+      <ul className="flex flex-col gap-1">
+        {roots.map((note) => (
+          <NoteTreeItem
+            key={note.id}
+            note={note}
+            workspaceId={workspaceId}
+            childrenMap={childrenMap}
+            onCreateChild={(parentId) => void createAndNavigate(parentId)}
+            isCreatingChild={isCreating}
+          />
+        ))}
+      </ul>
+
+      <Link
+        to={`/workspaces/${workspaceId}/trash`}
+        className="mt-auto rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
+      >
+        Trash
+      </Link>
+    </nav>
+  );
+}
