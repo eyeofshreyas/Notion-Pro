@@ -82,6 +82,21 @@ export const documentsApi = apiClient.injectEndpoints({
       query: (id) => ({ url: `/documents/${id}/reprocess`, method: 'POST' }),
       transformResponse: (response: ApiResponse<DocumentDTO>) => unwrap(response),
     }),
+    // A plain `<a href>` to this route can never authenticate: the Bearer
+    // token only ever attaches via prepareHeaders on a JS-initiated
+    // fetchBaseQuery call, never on a top-level browser navigation. Routing
+    // the download through baseQueryWithReauth (same as every other
+    // endpoint here) gets the token attached and the 401-refresh-retry
+    // logic for free. The default 'json' responseHandler would try to
+    // JSON.parse a binary file and throw, so this overrides it to read the
+    // body as a Blob instead — the caller turns that into a client-side
+    // save (DocumentsPage.tsx).
+    downloadDocument: builder.query<Blob, string>({
+      query: (id) => ({
+        url: `/documents/${id}/download`,
+        responseHandler: (response: Response) => response.blob(),
+      }),
+    }),
   }),
 });
 
@@ -90,4 +105,5 @@ export const {
   useUploadDocumentMutation,
   useDeleteDocumentMutation,
   useReprocessDocumentMutation,
+  useLazyDownloadDocumentQuery,
 } = documentsApi;

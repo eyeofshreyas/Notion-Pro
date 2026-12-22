@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import { DocumentsPage } from './DocumentsPage';
-import authReducer from '../../store/authSlice';
+import authReducer, { setCredentials } from '../../store/authSlice';
 import { apiClient } from '../../services/apiClient';
 
 function buildStore() {
@@ -57,7 +57,10 @@ async function captureBody(request: Request): Promise<unknown> {
 // Queues fixed responses in call order (not matched by URL) — this harness
 // doesn't need per-endpoint routing since each test's calls happen in a
 // known, fixed sequence (list, then the mutation under test).
-type RecordedCall = [string, { body: unknown }];
+// `authorization` is captured alongside the body so a test can assert the
+// download request actually carried the Bearer token, the same way
+// apiClient.test.ts proves the reauth pipeline attaches it.
+type RecordedCall = [string, { body: unknown; authorization: string | null }];
 
 function mockFetchSequence(responses: Array<{ status: number; body: unknown }>) {
   const queue = [...responses];
@@ -66,7 +69,7 @@ function mockFetchSequence(responses: Array<{ status: number; body: unknown }>) 
   async function fetchImpl(input: RequestInfo | URL): Promise<Response> {
     const request = input as Request;
     const body = await captureBody(request);
-    calls.push([request.url, { body }]);
+    calls.push([request.url, { body, authorization: request.headers.get('authorization') }]);
     const next = queue.shift();
     if (!next) throw new Error(`mockFetchSequence: no response queued for ${request.url}`);
     return new Response(JSON.stringify(next.body), {
@@ -80,16 +83,52 @@ function mockFetchSequence(responses: Array<{ status: number; body: unknown }>) 
   return fetchSpy;
 }
 
-function renderDocumentsPage() {
+function renderDocumentsPage(accessToken?: string) {
+  const store = buildStore();
+  if (accessToken) {
+    store.dispatch(
+      setCredentials({ accessToken, user: { id: 'user-1', name: 'A', email: 'a@b.com' } }),
+    );
+  }
   render(
-    <Provider store={buildStore()}>
+    <Provider store={store}>
       <DocumentsPage workspaceId="w1" />
     </Provider>,
   );
 }
 
+// jsdom doesn't implement Blob URLs or real file downloads, so the
+// client-side-save path (URL.createObjectURL/revokeObjectURL and the
+// synthetic anchor's .click()) is stubbed directly rather than skipped.
+// `URL.createObjectURL`/`revokeObjectURL` aren't defined in jsdom at all
+// (no existing property to restore), so they're deleted again afterwards
+// instead of restored to a prior value.
+function stubClientSideSave() {
+  const createObjectURL = vi.fn(() => 'blob:mock-url');
+  const revokeObjectURL = vi.fn();
+  URL.createObjectURL = createObjectURL;
+  URL.revokeObjectURL = revokeObjectURL;
+  let downloadAttribute: string | null = null;
+  const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    downloadAttribute = this.download;
+  });
+  return {
+    createObjectURL,
+    revokeObjectURL,
+    clickSpy,
+    getDownloadAttribute: () => downloadAttribute,
+  };
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  // @ts-expect-error -- cleaning up the manual stub from stubClientSideSave
+  delete URL.createObjectURL;
+  // @ts-expect-error -- cleaning up the manual stub from stubClientSideSave
+  delete URL.revokeObjectURL;
 });
 
 test('shows a loading state, then the uploaded document with its queued status', async () => {
@@ -129,4 +168,78 @@ test('uploading a file calls the API with the file in a multipart body', async (
   });
   const uploadCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith('/documents'));
   expect(uploadCall?.[1]?.body).toBeInstanceOf(FormData);
+});
+
+test('clicking Download sends an authenticated request to the download URL', async () => {
+  stubClientSideSave();
+  const fetchSpy = mockFetchSequence([
+    {
+      status: 200,
+      body: {
+        success: true,
+        data: { items: [docDTO({ status: 'completed' })], nextCursor: null },
+      },
+    },
+    { status: 200, body: 'file-bytes' },
+  ]);
+  renderDocumentsPage('test-token');
+  await screen.findByText('completed');
+
+  await userEvent.click(screen.getByRole('button', { name: /download/i }));
+
+  await waitFor(() => {
+    expect(
+      fetchSpy.mock.calls.some(([url]) => String(url).endsWith('/documents/doc-1/download')),
+    ).toBe(true);
+  });
+  const downloadCall = fetchSpy.mock.calls.find(([url]) =>
+    String(url).endsWith('/documents/doc-1/download'),
+  );
+  expect(downloadCall?.[1]?.authorization).toBe('Bearer test-token');
+});
+
+test('a successful download saves the blob under the document original filename', async () => {
+  const { createObjectURL, revokeObjectURL, clickSpy, getDownloadAttribute } = stubClientSideSave();
+  mockFetchSequence([
+    {
+      status: 200,
+      body: {
+        success: true,
+        data: {
+          items: [docDTO({ status: 'completed', originalFileName: 'report.pdf' })],
+          nextCursor: null,
+        },
+      },
+    },
+    { status: 200, body: 'file-bytes' },
+  ]);
+  renderDocumentsPage('test-token');
+  await screen.findByText('completed');
+
+  await userEvent.click(screen.getByRole('button', { name: /download/i }));
+
+  await waitFor(() => expect(clickSpy).toHaveBeenCalledOnce());
+  expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+  expect(getDownloadAttribute()).toBe('report.pdf');
+  await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url'));
+});
+
+test('a failed download shows a visible error instead of failing silently', async () => {
+  stubClientSideSave();
+  mockFetchSequence([
+    {
+      status: 200,
+      body: {
+        success: true,
+        data: { items: [docDTO({ status: 'completed' })], nextCursor: null },
+      },
+    },
+    { status: 404, body: { success: false, error: { message: 'Document not found' } } },
+  ]);
+  renderDocumentsPage('test-token');
+  await screen.findByText('completed');
+
+  await userEvent.click(screen.getByRole('button', { name: /download/i }));
+
+  expect(await screen.findByText(/could not download/i)).toBeInTheDocument();
 });

@@ -4,14 +4,28 @@ import {
   useUploadDocumentMutation,
   useDeleteDocumentMutation,
   useReprocessDocumentMutation,
+  useLazyDownloadDocumentQuery,
   type DocumentDTO,
 } from '../../services/documentsApi';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 
-function downloadHref(documentId: string): string {
-  return `/api/v1/documents/${documentId}/download`;
+// Saves a blob fetched via RTK Query client-side, under the document's real
+// filename, without ever navigating the browser away from the page (which
+// is what a plain `<a href>` to the download route would otherwise do, and
+// which can't carry the in-memory Bearer token anyway).
+function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // Revoking immediately after dispatching the click can abort the download
+  // in some browsers — defer it to the next tick instead.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 function hasInFlightDocument(items: DocumentDTO[]): boolean {
@@ -31,6 +45,18 @@ function DocumentRow({ doc, onChanged }: { doc: DocumentDTO; onChanged: () => Pr
     useDeleteDocumentMutation();
   const [reprocessDocument, { isLoading: isReprocessing, error: reprocessError }] =
     useReprocessDocumentMutation();
+  const [triggerDownload, { isFetching: isDownloading }] = useLazyDownloadDocumentQuery();
+  const [downloadFailed, setDownloadFailed] = useState(false);
+
+  async function handleDownload() {
+    setDownloadFailed(false);
+    try {
+      const blob = await triggerDownload(doc.id).unwrap();
+      saveBlob(blob, doc.originalFileName);
+    } catch {
+      setDownloadFailed(true);
+    }
+  }
 
   async function handleDelete() {
     try {
@@ -61,8 +87,13 @@ function DocumentRow({ doc, onChanged }: { doc: DocumentDTO; onChanged: () => Pr
           )}
         </div>
         <div className="flex items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <a href={downloadHref(doc.id)}>Download</a>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isDownloading}
+            onClick={() => void handleDownload()}
+          >
+            {isDownloading ? 'Downloading…' : 'Download'}
           </Button>
           <Button
             variant="outline"
@@ -82,6 +113,9 @@ function DocumentRow({ doc, onChanged }: { doc: DocumentDTO; onChanged: () => Pr
           </Button>
         </div>
       </div>
+      {downloadFailed && (
+        <p className="text-sm text-red-600">Could not download document. Try again.</p>
+      )}
       {deleteError && <p className="text-sm text-red-600">Could not delete document. Try again.</p>}
       {reprocessError && (
         <p className="text-sm text-red-600">Could not reprocess document. Try again.</p>
