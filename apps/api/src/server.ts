@@ -1,10 +1,50 @@
-import express, { type Express } from 'express';
+import express, { type Express, type Request, type Response, type NextFunction } from 'express';
+import cors from 'cors';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
 import type { AppEnv } from './config/env.js';
 import { buildHealthRouter } from './health/health.routes.js';
 import type { HealthCheck } from './health/health.service.js';
+import { authRouter } from './modules/auth/auth.routes.js';
+import { workspaceRouter } from './modules/workspaces/workspace.routes.js';
+import { fail } from './lib/apiResponse.js';
 
-export function createServer(_env: AppEnv, checks: HealthCheck[]): Express {
+export function createServer(env: AppEnv, checks: HealthCheck[]): Express {
   const app = express();
+  if (env.TRUST_PROXY_HOPS !== undefined) {
+    app.set('trust proxy', env.TRUST_PROXY_HOPS);
+  }
+  app.use(helmet());
+  app.use(cors({ origin: env.WEB_ORIGIN, credentials: true }));
+  app.use(cookieParser());
+  app.use(express.json());
   app.use(buildHealthRouter(checks));
+  app.use('/api/v1/auth', authRouter);
+  app.use('/api/v1/workspaces', workspaceRouter);
+
+  // Terminal error handler: every route handler calls next(err) for an
+  // unanticipated error (anything not already mapped to a specific status
+  // by an instanceof check), and without this, that falls through to
+  // Express's default handler, which responds with HTML/plaintext instead
+  // of the ApiResponse envelope every other response uses. 4-arg signature
+  // is load-bearing — Express only treats a handler as an error handler
+  // when it declares exactly 4 parameters.
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    // Express delegates to its own default handler once headers are already
+    // sent — writing again here would throw ERR_HTTP_HEADERS_SENT.
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    // Log only a safe projection — plan.md's "avoid logging passwords,
+    // tokens, document contents... by default" rules out console.error(err)
+    // on the raw error, which could echo request data (e.g. a validation
+    // error's offending value).
+    const safeError =
+      err instanceof Error ? { name: err.name, message: err.message } : { value: String(err) };
+    console.error('[unhandled error]', safeError);
+    fail(res, 500, 'Internal server error', 'INTERNAL_ERROR');
+  });
+
   return app;
 }
