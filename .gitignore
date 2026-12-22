@@ -13,3 +13,9 @@ __pycache__/
 .env
 .env.*.local
 !.env.example
+docs/superpowers/
+docs/decisions/
+.superpowers/
+
+# local document-upload storage (STORAGE_LOCAL_DIR)
+apps/api/data/
