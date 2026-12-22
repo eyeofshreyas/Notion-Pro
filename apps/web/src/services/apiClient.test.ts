@@ -1,6 +1,10 @@
 import { configureStore } from '@reduxjs/toolkit';
 import { apiClient } from './apiClient';
-import authReducer, { setCredentials, selectAccessToken, selectCurrentUser } from '../store/authSlice';
+import authReducer, {
+  setCredentials,
+  selectAccessToken,
+  selectCurrentUser,
+} from '../store/authSlice';
 
 function buildStore() {
   return configureStore({
@@ -19,7 +23,9 @@ const testApi = apiClient.injectEndpoints({
     // shared in-flight request by RTK Query's own cache — each `initiate()`
     // always fires its own base-query call, which is what the concurrent-401
     // test below needs.
-    protectedAction: builder.mutation<{ ok: boolean }, void>({ query: () => ({ url: '/protected', method: 'POST' }) }),
+    protectedAction: builder.mutation<{ ok: boolean }, void>({
+      query: () => ({ url: '/protected', method: 'POST' }),
+    }),
   }),
 });
 
@@ -41,7 +47,9 @@ afterEach(() => {
 
 test('retries the original request once after a successful silent refresh', async () => {
   const store = buildStore();
-  store.dispatch(setCredentials({ accessToken: 'stale-token', user: { id: '1', name: 'A', email: 'a@b.com' } }));
+  store.dispatch(
+    setCredentials({ accessToken: 'stale-token', user: { id: '1', name: 'A', email: 'a@b.com' } }),
+  );
 
   const calls: string[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -72,7 +80,9 @@ test('retries the original request once after a successful silent refresh', asyn
 
 test('clears credentials and does not loop forever when refresh itself returns 401', async () => {
   const store = buildStore();
-  store.dispatch(setCredentials({ accessToken: 'stale-token', user: { id: '1', name: 'A', email: 'a@b.com' } }));
+  store.dispatch(
+    setCredentials({ accessToken: 'stale-token', user: { id: '1', name: 'A', email: 'a@b.com' } }),
+  );
 
   const calls: string[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -98,9 +108,34 @@ test('clears credentials and does not loop forever when refresh itself returns 4
   expect(selectCurrentUser(store.getState())).toBeNull();
 });
 
+test('a 401 from /auth/login does not trigger a silent refresh', async () => {
+  const store = buildStore();
+
+  const loginApi = apiClient.injectEndpoints({
+    endpoints: (builder) => ({
+      login: builder.mutation<{ ok: boolean }, void>({
+        query: () => ({ url: '/auth/login', method: 'POST' }),
+      }),
+    }),
+  });
+
+  const fetchMock = vi.fn(async () =>
+    jsonResponse(401, { success: false, error: { message: 'Invalid email or password' } }),
+  );
+  vi.stubGlobal('fetch', fetchMock);
+
+  const result = await store.dispatch(loginApi.endpoints.login.initiate());
+
+  expect(fetchMock).toHaveBeenCalledOnce();
+  expect(result.error).toBeTruthy();
+  expect(selectAccessToken(store.getState())).toBeNull();
+});
+
 test('shares a single in-flight refresh across two concurrent 401s', async () => {
   const store = buildStore();
-  store.dispatch(setCredentials({ accessToken: 'stale-token', user: { id: '1', name: 'A', email: 'a@b.com' } }));
+  store.dispatch(
+    setCredentials({ accessToken: 'stale-token', user: { id: '1', name: 'A', email: 'a@b.com' } }),
+  );
 
   const calls: string[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {

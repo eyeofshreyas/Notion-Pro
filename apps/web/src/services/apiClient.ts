@@ -8,7 +8,12 @@ import {
 import { Mutex } from 'async-mutex';
 import type { ApiResponse } from '@notion-pro/shared-types';
 import type { RootState } from '../store/store';
-import { setCredentials, clearCredentials, selectAccessToken, selectCurrentUser } from '../store/authSlice';
+import {
+  setCredentials,
+  clearCredentials,
+  selectAccessToken,
+  selectCurrentUser,
+} from '../store/authSlice';
 
 // Two requests 401-ing close together must not each independently call
 // /auth/refresh with the same (not-yet-rotated) refresh cookie — the backend
@@ -18,6 +23,18 @@ import { setCredentials, clearCredentials, selectAccessToken, selectCurrentUser 
 const mutex = new Mutex();
 
 const CSRF_COOKIE_NAME = '__Host-csrf_token';
+
+// A 401 from one of these must never trigger a silent refresh-and-retry: the
+// browser can still be holding a *different* user's still-valid refresh
+// cookie from a previous session (Redux state is empty after a reload, but
+// cookies survive it). Treating a failed login/register/refresh as "my access
+// token just expired" would silently adopt that other session instead of
+// propagating the real 401.
+const AUTH_ENDPOINTS = ['/auth/login', '/auth/register', '/auth/refresh'];
+
+function requestUrl(args: string | FetchArgs): string {
+  return typeof args === 'string' ? args : args.url;
+}
 
 export function readCsrfToken(): string | null {
   const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${CSRF_COOKIE_NAME}=([^;]+)`));
@@ -43,17 +60,17 @@ const rawBaseQuery = fetchBaseQuery({
 // before the original request is retried once. If the refresh itself fails,
 // credentials are cleared and the original 401 propagates (ProtectedRoute,
 // added in Task 8, reacts to selectIsAuthenticated going false).
-export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
-  args,
-  api,
-  extraOptions,
-) => {
+export const baseQueryWithReauth: BaseQueryFn<
+  string | FetchArgs,
+  unknown,
+  FetchBaseQueryError
+> = async (args, api, extraOptions) => {
   // If a refresh is already in flight (from another request that 401'd
   // first), wait for it before even trying the original request's result.
   await mutex.waitForUnlock();
   let result = await rawBaseQuery(args, api, extraOptions);
 
-  if (result.error?.status === 401) {
+  if (result.error?.status === 401 && !AUTH_ENDPOINTS.includes(requestUrl(args))) {
     if (!mutex.isLocked()) {
       const release = await mutex.acquire();
       try {
@@ -74,7 +91,9 @@ export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, Fetch
           // Refresh only returns a new accessToken, not the user — keep
           // whatever user is already in state rather than clobbering it.
           const currentUser = selectCurrentUser(api.getState() as RootState);
-          api.dispatch(setCredentials({ accessToken: refreshBody.data.accessToken, user: currentUser }));
+          api.dispatch(
+            setCredentials({ accessToken: refreshBody.data.accessToken, user: currentUser }),
+          );
           result = await rawBaseQuery(args, api, extraOptions);
         } else {
           api.dispatch(clearCredentials());
