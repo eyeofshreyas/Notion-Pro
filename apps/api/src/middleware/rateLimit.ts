@@ -1,6 +1,14 @@
 import { rateLimit } from 'express-rate-limit';
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response } from 'express';
 import type { ApiResponse } from '@notion-pro/shared-types';
+
+function rateLimitedHandler(_req: unknown, res: Response): void {
+  const response: ApiResponse<never> = {
+    success: false,
+    error: { message: 'Too many requests, please try again later', code: 'RATE_LIMITED' },
+  };
+  res.status(429).json(response);
+}
 
 // ponytail: 10 req / 15 min per IP is a reasonable brute-force default, not a
 // tuned value — revisit if real traffic needs a different threshold.
@@ -9,11 +17,19 @@ export const authRateLimiter: RequestHandler = rateLimit({
   limit: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  handler: (_req, res) => {
-    const response: ApiResponse<never> = {
-      success: false,
-      error: { message: 'Too many requests, please try again later', code: 'RATE_LIMITED' },
-    };
-    res.status(429).json(response);
-  },
+  handler: rateLimitedHandler,
+});
+
+// Deliberately a separate, looser budget from authRateLimiter: a legitimate
+// long-lived session refreshes automatically every 15 minutes, and sharing
+// register/login's 10-per-15-min bucket would let several real sessions
+// behind one IP (NAT/office network) lock each other out of their own
+// accounts. Brute-forcing a 32-byte opaque refresh token is infeasible, so
+// this exists for resource exhaustion, not credential-guessing.
+export const refreshRateLimiter: RequestHandler = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: rateLimitedHandler,
 });

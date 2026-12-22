@@ -7,6 +7,7 @@ import {
   refresh,
   logout,
   getUserById,
+  REFRESH_TOKEN_TTL_MS,
   EmailTakenError,
   InvalidCredentialsError,
   SessionReuseError,
@@ -14,7 +15,7 @@ import {
 } from './auth.service.js';
 import { requireAuth } from './auth.middleware.js';
 import { requireCsrfHeader, issueCsrfCookie } from './csrf.js';
-import { authRateLimiter } from '../../middleware/rateLimit.js';
+import { authRateLimiter, refreshRateLimiter } from '../../middleware/rateLimit.js';
 
 const REFRESH_COOKIE_NAME = 'refresh_token';
 // Scoped to /api/v1/auth (not just /refresh) so the cookie also reaches
@@ -31,6 +32,7 @@ function setRefreshCookie(res: Response, token: string): void {
     secure: true,
     sameSite: 'strict',
     path: REFRESH_COOKIE_PATH,
+    maxAge: REFRESH_TOKEN_TTL_MS,
   });
 }
 
@@ -102,7 +104,7 @@ authRouter.post('/login', authRateLimiter, async (req, res, next) => {
   }
 });
 
-authRouter.post('/refresh', requireCsrfHeader(), async (req, res, next) => {
+authRouter.post('/refresh', refreshRateLimiter, requireCsrfHeader(), async (req, res, next) => {
   const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
   if (!rawRefreshToken) {
     fail(res, 401, 'Missing refresh token', 'MISSING_REFRESH_TOKEN');

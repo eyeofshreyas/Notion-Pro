@@ -40,7 +40,7 @@ export class InvalidSessionError extends Error {
   }
 }
 
-const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+export const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 function toUserDTO(user: {
   _id: Types.ObjectId;
