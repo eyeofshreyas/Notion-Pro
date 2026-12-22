@@ -198,3 +198,119 @@ test('autosaves a title-only edit without content or contentVersion in the reque
 
   expect(patchBodies[0]).toEqual({ title: 'Renamed note' });
 }, 10000);
+
+test('adds and removes a tag, calling updateNote with the tags field', async () => {
+  const patchBodies: unknown[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? 'GET')
+      ).toUpperCase();
+
+      if (url.includes('/notes/note-1') && method === 'GET') {
+        return jsonResponse(200, { success: true, data: note() });
+      }
+      if (url.includes('/notes/note-1') && method === 'PATCH') {
+        const body = (await readJsonBody(input, init)) as Record<string, unknown>;
+        patchBodies.push(body);
+        return jsonResponse(200, { success: true, data: { ...note(), ...body } });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  renderPage();
+
+  const tagInput = await screen.findByLabelText('Add tag');
+  fireEvent.change(tagInput, { target: { value: 'ideas' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+  await waitFor(() => {
+    expect(screen.getByText('ideas')).toBeInTheDocument();
+  });
+  expect(patchBodies[0]).toEqual({ tags: ['ideas'] });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove tag ideas' }));
+
+  await waitFor(() => {
+    expect(screen.queryByText('ideas')).not.toBeInTheDocument();
+  });
+  expect(patchBodies[1]).toEqual({ tags: [] });
+});
+
+test('toggles the favorite star and reflects the saved state', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? 'GET')
+      ).toUpperCase();
+
+      if (url.includes('/notes/note-1') && method === 'GET') {
+        return jsonResponse(200, { success: true, data: note({ isFavorite: false }) });
+      }
+      if (url.includes('/notes/note-1/favorite') && method === 'POST') {
+        return jsonResponse(200, { success: true, data: note({ isFavorite: true }) });
+      }
+      if (url.includes('/notes') && method === 'GET') {
+        // The post-toggle sidebar-cache refresh — not under test here.
+        return jsonResponse(200, { success: true, data: { items: [], nextCursor: null } });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  renderPage();
+
+  const favoriteButton = await screen.findByRole('button', { name: '☆ Favorite' });
+  fireEvent.click(favoriteButton);
+
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: '★ Favorited' })).toBeInTheDocument();
+  });
+});
+
+test('archiving a note navigates back to the workspace root', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? 'GET')
+      ).toUpperCase();
+
+      if (url.includes('/notes/note-1') && method === 'GET') {
+        return jsonResponse(200, { success: true, data: note() });
+      }
+      if (url.includes('/notes/note-1/archive') && method === 'POST') {
+        return jsonResponse(200, { success: true, data: { ...note(), status: 'archived' } });
+      }
+      if (url.includes('/notes') && method === 'GET') {
+        // The post-archive sidebar-cache refresh — not under test here.
+        return jsonResponse(200, { success: true, data: { items: [], nextCursor: null } });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  render(
+    <Provider store={buildStore()}>
+      <MemoryRouter initialEntries={['/workspaces/workspace-1/notes/note-1']}>
+        <Routes>
+          <Route path="/workspaces/:workspaceId" element={<p>Workspace root</p>} />
+          <Route path="/workspaces/:workspaceId/notes/:noteId" element={<NoteEditorPage />} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  const archiveButton = await screen.findByRole('button', { name: 'Archive' });
+  fireEvent.click(archiveButton);
+
+  await waitFor(() => {
+    expect(screen.getByText('Workspace root')).toBeInTheDocument();
+  });
+});

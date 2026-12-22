@@ -7,6 +7,7 @@ import { RegisterPage } from './features/auth/RegisterPage';
 import { WorkspacesPage } from './features/workspaces/WorkspacesPage';
 import { NotesLayout } from './features/notes/NotesLayout';
 import { NoteEditorPage } from './features/notes/NoteEditorPage';
+import { TrashView } from './features/notes/TrashView';
 import { useGetMeQuery } from './services/authApi';
 import { selectAccessToken } from './store/authSlice';
 
@@ -79,6 +80,7 @@ function App() {
           element={<p className="text-text-muted">Select or create a note to get started.</p>}
         />
         <Route path="notes/:noteId" element={<NoteEditorPage />} />
+        <Route path="trash" element={<TrashView />} />
       </Route>
     </Routes>
   );

@@ -1,10 +1,21 @@
-import { useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useRef, useState, type FormEvent } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useDispatch } from 'react-redux';
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query/react';
 import type { ApiResponse } from '@notion-pro/shared-types';
-import { useGetNoteQuery, useUpdateNoteMutation, type NoteDTO } from '../../services/notesApi';
+import {
+  notesApi,
+  useGetNoteQuery,
+  useUpdateNoteMutation,
+  useToggleFavoriteMutation,
+  useArchiveNoteMutation,
+  useTrashNoteMutation,
+  type NoteDTO,
+} from '../../services/notesApi';
 import { useAutosave, type AutosaveStatus } from '../../hooks/useAutosave';
+import type { AppDispatch } from '../../store/store';
 import { Input } from '../../components/ui/input';
+import { Button } from '../../components/ui/button';
 import { NoteEditor } from './NoteEditor';
 
 const CONFLICT_MESSAGE = 'This page changed elsewhere — reload to continue editing';
@@ -45,10 +56,42 @@ export function NoteEditorPage() {
   return <NoteEditorForm key={note.id} note={note} />;
 }
 
+// Pokes the two `listNotes` cache entries NotesSidebar subscribes to
+// (the active tree and the favorites section) so a favorite/archive/trash
+// change made here shows up there without a full page reload. notesApi has
+// no cache tags wired up (same constraint WorkspacesPage/NotesSidebar's own
+// mutations already work around with an explicit `refetch()`), but this
+// component isn't the one holding that query — it's a sibling of
+// NotesSidebar under NotesLayout, not a parent/child, so there's no
+// `refetch` to call directly. Dispatching the same query's `initiate` thunk
+// updates the shared RTK Query cache entry in place; `subscribe: false`
+// means this component doesn't itself keep it alive afterwards.
+function refreshSidebarLists(dispatch: AppDispatch, workspaceId: string | undefined) {
+  if (!workspaceId) return;
+  dispatch(
+    notesApi.endpoints.listNotes.initiate(
+      { workspaceId, status: 'active' },
+      { subscribe: false, forceRefetch: true },
+    ),
+  );
+  dispatch(
+    notesApi.endpoints.listNotes.initiate(
+      { workspaceId, isFavorite: true },
+      { subscribe: false, forceRefetch: true },
+    ),
+  );
+}
+
 function NoteEditorForm({ note }: { note: NoteDTO }) {
+  const { workspaceId } = useParams<{ workspaceId: string }>();
+  const navigate = useNavigate();
+  const dispatch = useDispatch<AppDispatch>();
+
   const [updateNote] = useUpdateNoteMutation();
   const [title, setTitle] = useState(note.title);
   const [content, setContent] = useState(note.content);
+  const [tags, setTags] = useState(note.tags);
+  const [isFavorite, setIsFavorite] = useState(note.isFavorite);
 
   // Tracked locally rather than through the RTK Query cache: this form
   // already lives and dies with one note (remounted via the `key` above), so
@@ -96,16 +139,182 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
             : 'idle';
   const error = contentStatus === 'error' ? contentError : titleError;
 
+  // Tags are saved immediately on each add/remove, not autosaved/debounced —
+  // there's no "typing" to debounce, each click is already a discrete,
+  // deliberate change. Its own `updateNote` hook instance keeps its
+  // loading/error state independent of the title/content autosave above.
+  const [updateTags, { isLoading: isSavingTags, error: tagsError }] = useUpdateNoteMutation();
+  async function handleTagsChange(nextTags: string[]) {
+    try {
+      const saved = await updateTags({ id: note.id, tags: nextTags }).unwrap();
+      setTags(saved.tags);
+    } catch {
+      // `tagsError` below surfaces the failure.
+    }
+  }
+
+  const [toggleFavorite, { isLoading: isTogglingFavorite, error: favoriteError }] =
+    useToggleFavoriteMutation();
+  async function handleToggleFavorite() {
+    try {
+      const saved = await toggleFavorite(note.id).unwrap();
+      setIsFavorite(saved.isFavorite);
+      refreshSidebarLists(dispatch, workspaceId);
+    } catch {
+      // `favoriteError` below surfaces the failure.
+    }
+  }
+
+  // Archiving/trashing navigate back to the workspace root afterward — this
+  // page has nothing useful left to show once the note it's editing is no
+  // longer active (same reasoning as deleting a workspace row elsewhere:
+  // the user needs to land somewhere that still exists).
+  const [archiveNote, { isLoading: isArchiving, error: archiveError }] = useArchiveNoteMutation();
+  async function handleArchive() {
+    try {
+      await archiveNote(note.id).unwrap();
+      refreshSidebarLists(dispatch, workspaceId);
+      if (workspaceId) navigate(`/workspaces/${workspaceId}`);
+    } catch {
+      // `archiveError` below surfaces the failure.
+    }
+  }
+
+  const [trashNote, { isLoading: isTrashing, error: trashError }] = useTrashNoteMutation();
+  async function handleTrash() {
+    try {
+      await trashNote(note.id).unwrap();
+      refreshSidebarLists(dispatch, workspaceId);
+      if (workspaceId) navigate(`/workspaces/${workspaceId}`);
+    } catch {
+      // `trashError` below surfaces the failure.
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4">
-      <Input
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-        aria-label="Note title"
-        className="border-none text-2xl font-semibold shadow-none focus-visible:ring-0"
+      <div className="flex items-start justify-between gap-4">
+        <Input
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          aria-label="Note title"
+          className="border-none text-2xl font-semibold shadow-none focus-visible:ring-0"
+        />
+        <div className="flex shrink-0 gap-2">
+          <Button
+            type="button"
+            variant={isFavorite ? 'default' : 'outline'}
+            size="sm"
+            aria-pressed={isFavorite}
+            disabled={isTogglingFavorite}
+            onClick={() => void handleToggleFavorite()}
+          >
+            {isFavorite ? '★ Favorited' : '☆ Favorite'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isArchiving}
+            onClick={() => void handleArchive()}
+          >
+            {isArchiving ? 'Archiving…' : 'Archive'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isTrashing}
+            onClick={() => void handleTrash()}
+          >
+            {isTrashing ? 'Moving to trash…' : 'Trash'}
+          </Button>
+        </div>
+      </div>
+
+      {favoriteError && (
+        <p className="text-xs text-red-600">Could not update favorite. Try again.</p>
+      )}
+      {archiveError && <p className="text-xs text-red-600">Could not archive note. Try again.</p>}
+      {trashError && (
+        <p className="text-xs text-red-600">Could not move note to trash. Try again.</p>
+      )}
+
+      <TagEditor
+        tags={tags}
+        isSaving={isSavingTags}
+        error={tagsError}
+        onChange={(nextTags) => void handleTagsChange(nextTags)}
       />
+
       <SaveStatus status={status} error={error} />
       <NoteEditor content={content} onChange={setContent} />
+    </div>
+  );
+}
+
+function TagEditor({
+  tags,
+  isSaving,
+  error,
+  onChange,
+}: {
+  tags: string[];
+  isSaving: boolean;
+  error: unknown;
+  onChange: (nextTags: string[]) => void;
+}) {
+  const [draft, setDraft] = useState('');
+
+  function handleAdd(event: FormEvent) {
+    event.preventDefault();
+    const nextTag = draft.trim();
+    setDraft('');
+    if (!nextTag || tags.includes(nextTag)) return;
+    onChange([...tags, nextTag]);
+  }
+
+  function handleRemove(tag: string) {
+    onChange(tags.filter((existing) => existing !== tag));
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      {tags.length === 0 ? (
+        <p className="text-xs text-text-muted">No tags yet</p>
+      ) : (
+        <ul className="flex flex-wrap gap-2">
+          {tags.map((tag) => (
+            <li
+              key={tag}
+              className="inline-flex items-center gap-1 rounded-card bg-accent-soft px-2 py-1 text-xs text-text"
+            >
+              {tag}
+              <button
+                type="button"
+                aria-label={`Remove tag ${tag}`}
+                onClick={() => handleRemove(tag)}
+                className="text-text-muted hover:text-text"
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form onSubmit={handleAdd} className="flex items-center gap-2">
+        <Input
+          aria-label="Add tag"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="Add a tag"
+          className="h-8 w-40 text-sm"
+        />
+        <Button type="submit" variant="outline" size="sm" disabled={isSaving}>
+          {isSaving ? 'Saving…' : 'Add'}
+        </Button>
+      </form>
+      {error ? <p className="text-xs text-red-600">Could not update tags. Try again.</p> : null}
     </div>
   );
 }

@@ -124,6 +124,61 @@ test('renders a note whose parent is missing from the active list as a root', as
   expect(rootList?.parentElement?.tagName).toBe('NAV');
 });
 
+test('renders favorited notes flat in a Favorites section and links to Trash', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : input.toString();
+
+      if (url.includes('/notes') && url.includes('isFavorite=true')) {
+        return jsonResponse(200, {
+          success: true,
+          data: {
+            items: [{ ...note('fav', 'Favorite child', 'p'), isFavorite: true }],
+            nextCursor: null,
+          },
+        });
+      }
+      if (url.includes('/notes') && url.includes('workspaceId=ws-1')) {
+        return jsonResponse(200, {
+          success: true,
+          data: {
+            items: [
+              note('p', 'Parent', null),
+              { ...note('fav', 'Favorite child', 'p'), isFavorite: true },
+            ],
+            nextCursor: null,
+          },
+        });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }),
+  );
+
+  render(
+    <Provider store={buildStore()}>
+      <MemoryRouter initialEntries={['/workspaces/ws-1']}>
+        <NotesSidebar workspaceId="ws-1" />
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  await waitFor(() => {
+    expect(screen.getByText('Favorites')).toBeInTheDocument();
+  });
+
+  // The favorited note appears flat under "Favorites", not just nested
+  // under its parent in the main tree.
+  const favoritesHeading = screen.getByText('Favorites');
+  const favoritesSection = favoritesHeading.parentElement!;
+  expect(within(favoritesSection).getByText('Favorite child')).toBeInTheDocument();
+
+  expect(screen.getByRole('link', { name: 'Trash' })).toHaveAttribute(
+    'href',
+    '/workspaces/ws-1/trash',
+  );
+});
+
 test('clicking "+ New page" creates a note and navigates to it', async () => {
   vi.stubGlobal(
     'fetch',

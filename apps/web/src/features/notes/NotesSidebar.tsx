@@ -60,6 +60,12 @@ function NoteTreeItem({
 
 export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
   const { data, refetch } = useListNotesQuery({ workspaceId, status: 'active' });
+  // `isFavorite: true` already defaults to status "active" server-side
+  // (note.service.ts), but the extra client-side filter below means this
+  // section can never show a stale/mis-scoped row even if that default ever
+  // changes — same defense-in-depth the IDOR-scoped routes elsewhere in this
+  // app already favor over trusting a single layer.
+  const { data: favoritesData } = useListNotesQuery({ workspaceId, isFavorite: true });
   const [createNote, { isLoading: isCreating, error: createError }] = useCreateNoteMutation();
   const navigate = useNavigate();
 
@@ -72,6 +78,13 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
     // it from the sidebar, so treat it as a root too instead of dropping it.
     return items.filter((note) => note.parentId === null || !ids.has(note.parentId));
   }, [data]);
+
+  // Flat, not nested — a favorited note stays listed here regardless of how
+  // deep it sits in the tree above.
+  const favorites = useMemo(
+    () => (favoritesData?.items ?? []).filter((note) => note.isFavorite),
+    [favoritesData],
+  );
 
   async function handleCreate() {
     try {
@@ -93,6 +106,24 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
 
       {createError && <p className="text-sm text-red-600">Could not create page. Try again.</p>}
 
+      {favorites.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <p className="px-2 text-xs font-semibold uppercase text-text-muted">Favorites</p>
+          <ul className="flex flex-col gap-1">
+            {favorites.map((note) => (
+              <li key={note.id}>
+                <Link
+                  to={noteHref(workspaceId, note.id)}
+                  className="block rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft"
+                >
+                  {note.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <ul className="flex flex-col gap-1">
         {roots.map((note) => (
           <NoteTreeItem
@@ -103,6 +134,13 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
           />
         ))}
       </ul>
+
+      <Link
+        to={`/workspaces/${workspaceId}/trash`}
+        className="mt-auto rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
+      >
+        Trash
+      </Link>
     </nav>
   );
 }
