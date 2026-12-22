@@ -1,3 +1,4 @@
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -114,6 +115,11 @@ def test_delete_vectors_endpoint_swallows_delete_failure(mocker):
 def test_ingest_deletes_existing_vectors_before_upserting_new_ones(mocker):
     # Review Focus item 5: a reprocess must replace, not diff — this pins the
     # ordering so a shrinking chunk count can never leave orphaned points.
+    # delete_document_vectors now runs right before upsert_chunks (after
+    # extract/chunk/embed), to shrink the empty-vectors window down to just
+    # the gap between these two calls instead of the whole pipeline's
+    # duration — so this also pins "embed before delete" as part of the
+    # new sequence.
     call_order = []
     mocker.patch(
         "app.api.documents.delete_document_vectors",
@@ -123,7 +129,11 @@ def test_ingest_deletes_existing_vectors_before_upserting_new_ones(mocker):
         "app.api.documents.upsert_chunks",
         side_effect=lambda *a: call_order.append("upsert"),
     )
-    mocker.patch("app.api.documents.embed_texts", return_value=[[0.0] * 1536])
+    mocker.patch(
+        "app.api.documents.embed_texts",
+        side_effect=lambda texts: call_order.append("embed")
+        or [[0.0] * 1536 for _ in texts],
+    )
     response = client.post(
         "/internal/documents/ingest",
         headers={"X-Internal-Secret": settings.internal_service_secret},
@@ -137,7 +147,92 @@ def test_ingest_deletes_existing_vectors_before_upserting_new_ones(mocker):
         },
     )
     assert response.status_code == 200
-    assert call_order == ["delete", "upsert"]
+    assert call_order == ["embed", "delete", "upsert"]
+
+
+def _http_status_error(status_code):
+    return httpx2.HTTPStatusError(
+        "error", request=None, response=httpx2.Response(status_code)
+    )
+
+
+def test_ingest_maps_a_deterministic_4xx_from_embed_texts_to_422(mocker):
+    mocker.patch(
+        "app.api.documents.embed_texts", side_effect=_http_status_error(400)
+    )
+    response = client.post(
+        "/internal/documents/ingest",
+        headers={"X-Internal-Secret": settings.internal_service_secret},
+        files={"file": ("a.txt", b"hello", "text/plain")},
+        data={
+            "document_id": "d1",
+            "owner_id": "u1",
+            "workspace_id": "w1",
+            "mime_type": "text/plain",
+            "title": "A",
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_ingest_maps_a_deterministic_4xx_from_upsert_chunks_to_422(mocker):
+    mocker.patch(
+        "app.api.documents.upsert_chunks", side_effect=_http_status_error(400)
+    )
+    response = client.post(
+        "/internal/documents/ingest",
+        headers={"X-Internal-Secret": settings.internal_service_secret},
+        files={"file": ("a.txt", b"hello", "text/plain")},
+        data={
+            "document_id": "d1",
+            "owner_id": "u1",
+            "workspace_id": "w1",
+            "mime_type": "text/plain",
+            "title": "A",
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_ingest_lets_a_429_from_embed_texts_propagate_unhandled(mocker):
+    # 429 (rate limited) is legitimately worth retrying, so it must NOT be
+    # remapped to a 422 terminal failure - TestClient re-raises an unhandled
+    # server-side exception rather than turning it into a response.
+    mocker.patch(
+        "app.api.documents.embed_texts", side_effect=_http_status_error(429)
+    )
+    with pytest.raises(httpx2.HTTPStatusError):
+        client.post(
+            "/internal/documents/ingest",
+            headers={"X-Internal-Secret": settings.internal_service_secret},
+            files={"file": ("a.txt", b"hello", "text/plain")},
+            data={
+                "document_id": "d1",
+                "owner_id": "u1",
+                "workspace_id": "w1",
+                "mime_type": "text/plain",
+                "title": "A",
+            },
+        )
+
+
+def test_ingest_lets_a_500_from_upsert_chunks_propagate_unhandled(mocker):
+    mocker.patch(
+        "app.api.documents.upsert_chunks", side_effect=_http_status_error(500)
+    )
+    with pytest.raises(httpx2.HTTPStatusError):
+        client.post(
+            "/internal/documents/ingest",
+            headers={"X-Internal-Secret": settings.internal_service_secret},
+            files={"file": ("a.txt", b"hello", "text/plain")},
+            data={
+                "document_id": "d1",
+                "owner_id": "u1",
+                "workspace_id": "w1",
+                "mime_type": "text/plain",
+                "title": "A",
+            },
+        )
 
 
 def test_ingest_endpoint_returns_page_count_and_chunk_count():

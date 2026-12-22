@@ -2,7 +2,11 @@ import httpx2
 import pytest
 
 from app.core.config import get_settings
-from app.embeddings.openai_provider import _MAX_BATCH_SIZE, embed_texts
+from app.embeddings.openai_provider import (
+    _MAX_BATCH_CHARS,
+    _MAX_BATCH_SIZE,
+    embed_texts,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -127,3 +131,41 @@ def test_embed_texts_batches_large_inputs_into_multiple_requests(monkeypatch):
     assert len(captured_batches[0]) == _MAX_BATCH_SIZE
     assert len(captured_batches[1]) == 5
     assert result == [[float(i)] for i in range(len(texts))]
+
+
+def test_embed_texts_splits_batches_once_character_budget_is_exceeded(monkeypatch):
+    # Well under _MAX_BATCH_SIZE by count, but each text is big enough that
+    # three of them together exceed _MAX_BATCH_CHARS - the character budget
+    # must flush a batch on its own, independent of the item-count cap.
+    big_text_len = (_MAX_BATCH_CHARS // 2) + 1
+    texts = [f"text-{i}-" + ("x" * big_text_len) for i in range(3)]
+    captured_batches: list[list[str]] = []
+    monkeypatch.setattr(
+        "app.embeddings.openai_provider.httpx2.Client",
+        lambda base_url, timeout: _BatchFakeClient(captured_batches),
+    )
+
+    result = embed_texts(texts)
+
+    assert len(captured_batches) == 3
+    assert all(len(batch) == 1 for batch in captured_batches)
+    assert result == [[float(i)] for i in range(len(texts))]
+
+
+def test_embed_texts_sends_a_single_over_budget_text_alone(monkeypatch):
+    # A single text longer than the whole character budget must still go
+    # out by itself rather than being dropped or looping forever.
+    huge_text = "text-0-" + ("x" * (_MAX_BATCH_CHARS + 1000))
+    texts = [huge_text, "text-1-small"]
+    captured_batches: list[list[str]] = []
+    monkeypatch.setattr(
+        "app.embeddings.openai_provider.httpx2.Client",
+        lambda base_url, timeout: _BatchFakeClient(captured_batches),
+    )
+
+    result = embed_texts(texts)
+
+    assert len(captured_batches) == 2
+    assert captured_batches[0] == [huge_text]
+    assert captured_batches[1] == ["text-1-small"]
+    assert result == [[0.0], [1.0]]

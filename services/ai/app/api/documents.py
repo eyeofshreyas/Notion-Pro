@@ -1,3 +1,4 @@
+import httpx2
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from app.core.config import get_settings
@@ -29,13 +30,6 @@ def ingest_document(
     # thread pool instead of on the event loop, so a large ingest no longer
     # stalls every other concurrent request (health checks included) for
     # its full duration.
-    #
-    # Replace-not-diff: always clear any existing points for this document
-    # before writing new ones, so a reprocess whose chunk count shrinks
-    # never leaves orphaned Qdrant points behind. A failure here is a
-    # transient AI-service failure, not a content judgment, so it's allowed
-    # to propagate as a 500 for the worker's own retry policy to handle.
-    delete_document_vectors(document_id)
 
     # `file.file` is the underlying SpooledTemporaryFile; `UploadFile.read`
     # is async-only and would block the event loop if awaited from a
@@ -49,8 +43,33 @@ def ingest_document(
 
     settings = get_settings()
     chunks = chunk_text(extracted.units, settings.chunk_size, settings.chunk_overlap)
-    vectors = embed_texts([chunk.content for chunk in chunks])
-    upsert_chunks(document_id, owner_id, workspace_id, title, chunks, vectors)
+
+    try:
+        vectors = embed_texts([chunk.content for chunk in chunks])
+
+        # Replace-not-diff: clear any existing points for this document
+        # immediately before writing the new ones, so the window where the
+        # document has zero vectors is just the gap between these two
+        # calls rather than the whole extract+chunk+embed duration above.
+        # A reprocess whose chunk count shrinks still never leaves orphaned
+        # Qdrant points behind.
+        delete_document_vectors(document_id)
+        upsert_chunks(document_id, owner_id, workspace_id, title, chunks, vectors)
+    except httpx2.HTTPStatusError as exc:
+        status_code = exc.response.status_code
+        # A deterministic 4xx from OpenAI/Qdrant (bad API key, bad model,
+        # malformed request, ...) will never succeed no matter how many
+        # times the Node worker retries it - surface it as the same
+        # terminal-failure signal ExtractionError already uses. 408/429 are
+        # excluded because those ARE worth retrying. Anything else (5xx,
+        # 408, 429, or a non-HTTPStatusError failure entirely) propagates
+        # unhandled so the worker's retry policy still treats it as
+        # transient.
+        if 400 <= status_code < 500 and status_code not in (408, 429):
+            raise HTTPException(
+                status_code=422, detail="Failed to embed or store document vectors"
+            ) from exc
+        raise
 
     return {"page_count": extracted.page_count, "chunk_count": len(chunks)}
 

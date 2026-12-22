@@ -8,6 +8,41 @@ _DOCX_MIME_TYPE = (
 )
 
 
+def test_extract_pdf_holds_the_module_level_fitz_lock(monkeypatch):
+    # fitz isn't documented as safe for concurrent use across threads, and
+    # ingest_document now runs in FastAPI's worker thread pool (plain
+    # `def`), so concurrent PDF extractions must be serialized. A real
+    # threading.Lock's acquire/release are read-only C attributes (can't be
+    # monkeypatched in place), so swap the whole module-level _FITZ_LOCK for
+    # a fake that records __enter__/__exit__ and still behaves like a lock
+    # (mutual exclusion via a real underlying Lock) - this confirms
+    # _extract_pdf actually does `with _FITZ_LOCK:` around the real
+    # fitz.open/get_text/page_count work, not just that the object exists.
+    import fitz
+
+    events = []
+    real_lock = extraction._FITZ_LOCK
+
+    class _TrackingLock:
+        def __enter__(self):
+            events.append("enter")
+            return real_lock.__enter__()
+
+        def __exit__(self, *args):
+            events.append("exit")
+            return real_lock.__exit__(*args)
+
+    monkeypatch.setattr(extraction, "_FITZ_LOCK", _TrackingLock())
+
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), "Hello from the lock test")
+    result = extract_text(doc.tobytes(), "application/pdf")
+
+    assert events == ["enter", "exit"]
+    assert result.page_count == 1
+
+
 def test_extracts_text_from_a_real_pdf_with_page_numbers():
     import fitz
 

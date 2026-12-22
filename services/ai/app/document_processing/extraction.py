@@ -1,5 +1,6 @@
 import io
 import re
+import threading
 import zipfile
 from dataclasses import dataclass
 
@@ -39,6 +40,16 @@ _MAX_DOCX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024  # 200 MB of real decompressed 
 _MAX_DOCX_ZIP_ENTRIES = 2000
 _DOCX_ZIP_CHUNK_SIZE = 65536
 
+# `ingest_document` runs as a plain `def` route handler (see documents.py),
+# which FastAPI executes in its worker thread pool - so two concurrent
+# ingest requests can genuinely run on different OS threads at once.
+# PyMuPDF (fitz) isn't documented as safe for concurrent use of its native
+# parser across threads; two threads opening/reading fitz.Document objects
+# at the same time risks native-level memory corruption. This lock
+# serializes all fitz usage across the whole process. DOCX/TXT extraction
+# don't touch fitz and are not affected.
+_FITZ_LOCK = threading.Lock()
+
 
 class ExtractionError(Exception):
     """Raised when a document is corrupted, unreadable, or has no extractable text."""
@@ -75,9 +86,10 @@ def extract_text(file_bytes: bytes, mime_type: str) -> ExtractedDocument:
 
 def _extract_pdf(file_bytes: bytes) -> tuple[list[tuple[int | None, str]], int]:
     try:
-        doc = fitz.open(stream=file_bytes, filetype="pdf")
-        units = [(i + 1, page.get_text()) for i, page in enumerate(doc)]
-        page_count = doc.page_count
+        with _FITZ_LOCK:
+            doc = fitz.open(stream=file_bytes, filetype="pdf")
+            units = [(i + 1, page.get_text()) for i, page in enumerate(doc)]
+            page_count = doc.page_count
     except Exception as exc:
         raise ExtractionError(f"Failed to parse PDF: {exc}") from exc
     return units, page_count
