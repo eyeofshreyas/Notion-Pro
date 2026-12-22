@@ -169,3 +169,23 @@ def test_embed_texts_sends_a_single_over_budget_text_alone(monkeypatch):
     assert captured_batches[0] == [huge_text]
     assert captured_batches[1] == ["text-1-small"]
     assert result == [[0.0], [1.0]]
+
+
+def test_embed_texts_raises_a_clear_error_when_api_key_is_unset(monkeypatch):
+    # A blank OPENAI_API_KEY would otherwise produce a malformed "Bearer "
+    # header, which httpx2 rejects client-side as a cryptic
+    # LocalProtocolError before ever reaching OpenAI. This must be caught
+    # and replaced with a clear, loggable error instead - no HTTP call
+    # should even be attempted.
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    get_settings.cache_clear()
+
+    def _unexpected_client(*args, **kwargs):
+        raise AssertionError("no HTTP client should be constructed")
+
+    monkeypatch.setattr(
+        "app.embeddings.openai_provider.httpx2.Client", _unexpected_client
+    )
+
+    with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
+        embed_texts(["hello"])
