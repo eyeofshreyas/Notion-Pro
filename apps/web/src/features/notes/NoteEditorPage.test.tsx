@@ -199,6 +199,54 @@ test('autosaves a title-only edit without content or contentVersion in the reque
   expect(patchBodies[0]).toEqual({ title: 'Renamed note' });
 }, 10000);
 
+test('renaming a note refreshes the sidebar lists so the new title shows up there', async () => {
+  let sidebarRefreshCount = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? 'GET')
+      ).toUpperCase();
+
+      if (url.includes('/notes/note-1') && method === 'GET') {
+        return jsonResponse(200, { success: true, data: note() });
+      }
+      if (url.includes('/notes/note-1') && method === 'PATCH') {
+        const body = (await readJsonBody(input, init)) as Record<string, unknown>;
+        return jsonResponse(200, { success: true, data: { ...note(), ...body } });
+      }
+      if (url.includes('/notes') && method === 'GET' && url.includes('workspaceId=workspace-1')) {
+        // The sidebar's active-tree/favorites/trashed cache entries, refreshed
+        // after the title save settles.
+        sidebarRefreshCount += 1;
+        return jsonResponse(200, { success: true, data: { items: [], nextCursor: null } });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  render(
+    <Provider store={buildStore()}>
+      <MemoryRouter initialEntries={['/workspaces/workspace-1/notes/note-1']}>
+        <Routes>
+          <Route path="/workspaces/:workspaceId/notes/:noteId" element={<NoteEditorPage />} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  const titleInput = await screen.findByLabelText('Note title');
+  fireEvent.change(titleInput, { target: { value: 'Renamed note' } });
+
+  await waitFor(
+    () => {
+      expect(sidebarRefreshCount).toBeGreaterThan(0);
+    },
+    { timeout: 3000 },
+  );
+}, 10000);
+
 test('adds and removes a tag, calling updateNote with the tags field', async () => {
   const patchBodies: unknown[] = [];
   vi.stubGlobal(

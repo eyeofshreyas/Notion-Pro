@@ -58,8 +58,16 @@ function unwrap<T>(response: ApiResponse<T>): T {
 // accept one either (Task 2 cut it deliberately), so one call fetches the
 // whole active tree for a workspace and the sidebar builds the nesting
 // client-side.
+//
+// `limit` is always sent at the server's max (100) rather than left to its
+// default of 20: every caller here (the sidebar's active tree, Favorites,
+// Trash) already assumes "one call fetches the whole list" and never reads
+// `nextCursor`, so silently truncating at 20 would just mean rows going
+// missing with no sign anything was cut off. No cursor-pagination UI is
+// being added — this just matches the existing assumption instead of
+// contradicting it.
 function listNotesQuery({ workspaceId, status, isFavorite }: ListNotesRequest): string {
-  const params = new URLSearchParams({ workspaceId });
+  const params = new URLSearchParams({ workspaceId, limit: '100' });
   if (status) params.set('status', status);
   if (isFavorite !== undefined) params.set('isFavorite', String(isFavorite));
   return `/notes?${params.toString()}`;
@@ -113,17 +121,20 @@ export const {
   useToggleFavoriteMutation,
 } = notesApi;
 
-// Pokes the two `listNotes` cache entries NotesSidebar subscribes to (the
-// active tree and the favorites section) so a favorite/archive/trash/restore
-// change made from NoteEditorPage or TrashView shows up there without a full
-// page reload. notesApi has no cache tags wired up, and the component making
-// the change is a sibling of NotesSidebar under NotesLayout (not a
-// parent/child), so there's no `refetch` to call directly — dispatching the
-// same query's `initiate` thunk updates the shared RTK Query cache entry in
-// place. `subscribe: false` means the dispatching component doesn't itself
-// keep either entry alive afterward. Both entries need refreshing (not just
-// `status: 'active'`) because a note's favorite status can affect either
-// list — e.g. restoring a note that was favorited before being trashed.
+// Pokes the three `listNotes` cache entries the app subscribes to (the
+// sidebar's active tree and favorites section, plus TrashView's trashed
+// list) so a favorite/archive/trash/restore change made from NoteEditorPage
+// or TrashView shows up there without a full page reload. notesApi has no
+// cache tags wired up, and the component making the change is a sibling of
+// NotesSidebar/TrashView under NotesLayout (not a parent/child), so there's
+// no `refetch` to call directly — dispatching the same query's `initiate`
+// thunk updates the shared RTK Query cache entry in place. `subscribe: false`
+// means the dispatching component doesn't itself keep any entry alive
+// afterward. All three entries need refreshing (not just `status: 'active'`)
+// because a note's favorite status can affect either active-side list — e.g.
+// restoring a note that was favorited before being trashed — and a
+// trash/restore from elsewhere in the app must not leave Trash showing stale
+// data.
 export function refreshSidebarLists(dispatch: AppDispatch, workspaceId: string | undefined) {
   if (!workspaceId) return;
   dispatch(
@@ -135,6 +146,12 @@ export function refreshSidebarLists(dispatch: AppDispatch, workspaceId: string |
   dispatch(
     notesApi.endpoints.listNotes.initiate(
       { workspaceId, isFavorite: true },
+      { subscribe: false, forceRefetch: true },
+    ),
+  );
+  dispatch(
+    notesApi.endpoints.listNotes.initiate(
+      { workspaceId, status: 'trashed' },
       { subscribe: false, forceRefetch: true },
     ),
   );

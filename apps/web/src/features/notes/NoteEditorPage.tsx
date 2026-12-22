@@ -95,6 +95,9 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
 
   const { status: titleStatus, error: titleError } = useAutosave(title, async (nextTitle) => {
     await updateNote({ id: note.id, title: nextTitle }).unwrap();
+    // Keep the sidebar's tree/favorites rows in sync with the new title —
+    // same refresh every other mutation handler in this file already calls.
+    refreshSidebarLists(dispatch, workspaceId);
   });
 
   // Single combined status line for both saves: "saving" while either is in
