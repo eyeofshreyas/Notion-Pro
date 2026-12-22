@@ -1,9 +1,21 @@
+import uuid
+
 import httpx2
 
 from app.core.config import get_settings
 from app.document_processing.chunking import Chunk
 
 _TIMEOUT_SECONDS = 10.0
+
+# Qdrant point IDs must be an unsigned 64-bit int or a UUID - a colon-joined
+# string like "<document_id>:<chunk index>" is rejected outright (HTTP 400)
+# by a real Qdrant server. uuid5 deterministically derives a UUID from that
+# same string, so re-ingesting the same document/chunk still maps to the
+# same point id (idempotent re-indexing) without changing what's readable:
+# the original string lives on unchanged in payload.chunk_id. Namespace UUID
+# is arbitrary/fixed - any constant works, this one is just a fresh random
+# UUID so it doesn't collide with another service's uuid5 namespace.
+_POINT_ID_NAMESPACE = uuid.UUID("c3b1a7a0-5e3c-4b1a-9c3e-5f6a7b8c9d0e")
 
 # A few hundred points per PUT is a common safe default for Qdrant: it keeps
 # each request's payload (point id + vector + payload fields) comfortably
@@ -26,24 +38,26 @@ def upsert_chunks(
     vectors: list[list[float]],
 ) -> None:
     settings = get_settings()
-    points = [
-        {
-            "id": f"{document_id}:{chunk.index}",
-            "vector": vectors[i],
-            "payload": {
-                "owner_id": owner_id,
-                "workspace_id": workspace_id,
-                "source_type": "document",
-                "source_id": document_id,
-                "chunk_id": f"{document_id}:{chunk.index}",
-                "title": title,
-                "page_number": chunk.page_number,
-                "chunk_index": chunk.index,
-                "content": chunk.content,
-            },
-        }
-        for i, chunk in enumerate(chunks)
-    ]
+    points = []
+    for i, chunk in enumerate(chunks):
+        chunk_id = f"{document_id}:{chunk.index}"
+        points.append(
+            {
+                "id": str(uuid.uuid5(_POINT_ID_NAMESPACE, chunk_id)),
+                "vector": vectors[i],
+                "payload": {
+                    "owner_id": owner_id,
+                    "workspace_id": workspace_id,
+                    "source_type": "document",
+                    "source_id": document_id,
+                    "chunk_id": chunk_id,
+                    "title": title,
+                    "page_number": chunk.page_number,
+                    "chunk_index": chunk.index,
+                    "content": chunk.content,
+                },
+            }
+        )
     # `or [[]]` keeps the zero-points case making exactly one (empty) PUT,
     # matching prior behaviour instead of silently making zero calls.
     batches = [

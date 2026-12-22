@@ -1,3 +1,5 @@
+import uuid
+
 import httpx2
 import pytest
 
@@ -5,6 +7,7 @@ from app.core.config import get_settings
 from app.document_processing.chunking import Chunk
 from app.vector_store.qdrant_store import (
     _BATCH_SIZE,
+    _POINT_ID_NAMESPACE,
     delete_document_vectors,
     upsert_chunks,
 )
@@ -72,7 +75,12 @@ def test_upsert_chunks_puts_points_with_expected_payload_shape(monkeypatch):
     assert method == "PUT"
     assert path == "/collections/knowledge_chunks/points"
     point = body["points"][0]
-    assert point["id"] == "doc1:0"
+    # Qdrant only accepts an unsigned int or UUID as a point id - a raw
+    # "doc1:0" string gets a 400 from a real server. The id must be a UUID
+    # deterministically derived from that string, so the same chunk always
+    # maps to the same point (idempotent re-indexing), while the readable
+    # string itself still lives on, unchanged, in payload.chunk_id below.
+    assert point["id"] == str(uuid.uuid5(_POINT_ID_NAMESPACE, "doc1:0"))
     assert point["vector"] == [0.1, 0.2]
     assert point["payload"] == {
         "owner_id": "owner1",
@@ -85,6 +93,25 @@ def test_upsert_chunks_puts_points_with_expected_payload_shape(monkeypatch):
         "chunk_index": 0,
         "content": "hello",
     }
+
+
+def test_upsert_chunks_point_id_is_deterministic_across_separate_calls(monkeypatch):
+    # The whole point of uuid5 here is idempotent re-indexing: ingesting the
+    # same document/chunk twice (e.g. a reprocess) must land on the same
+    # Qdrant point id both times, not a fresh random one.
+    chunks = [Chunk(index=0, page_number=1, content="hello")]
+
+    client_a = _FakeClient(put_responses=[_FakeResponse(200)])
+    _patch_client(monkeypatch, client_a)
+    upsert_chunks("doc1", "owner1", "ws1", "Title", chunks, [[0.1, 0.2]])
+
+    client_b = _FakeClient(put_responses=[_FakeResponse(200)])
+    _patch_client(monkeypatch, client_b)
+    upsert_chunks("doc1", "owner1", "ws1", "Title", chunks, [[0.1, 0.2]])
+
+    id_a = client_a.calls[0][2]["points"][0]["id"]
+    id_b = client_b.calls[0][2]["points"][0]["id"]
+    assert uuid.UUID(id_a) == uuid.UUID(id_b)
 
 
 def test_upsert_chunks_creates_collection_on_404_then_retries(monkeypatch):
