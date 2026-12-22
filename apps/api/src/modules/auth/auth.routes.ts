@@ -104,7 +104,12 @@ authRouter.post('/login', authRateLimiter, async (req, res, next) => {
   }
 });
 
-authRouter.post('/refresh', refreshRateLimiter, requireCsrfHeader(), async (req, res, next) => {
+// CSRF check runs before the rate limiter: it's a cheap in-memory cookie/
+// header comparison, so running it first means a caller with no CSRF
+// cookie at all (never visited this origin, i.e. not a real session) gets
+// rejected without ever consuming the shared per-IP refresh budget meant
+// for legitimate sessions (NAT/office networks share one IP).
+authRouter.post('/refresh', requireCsrfHeader(), refreshRateLimiter, async (req, res, next) => {
   const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
   if (!rawRefreshToken) {
     fail(res, 401, 'Missing refresh token', 'MISSING_REFRESH_TOKEN');

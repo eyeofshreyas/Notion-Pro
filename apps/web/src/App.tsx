@@ -1,21 +1,38 @@
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, useLocation } from 'react-router-dom';
+import { useSelector } from 'react-redux';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 import { AppShell } from './components/AppShell';
 import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
 import { WorkspacesPage } from './features/workspaces/WorkspacesPage';
 import { useGetMeQuery } from './services/authApi';
+import { selectAccessToken } from './store/authSlice';
+
+const PUBLIC_PATHS = ['/login', '/register'];
 
 function App() {
+  const location = useLocation();
+  const accessToken = useSelector(selectAccessToken);
+  const isPublicRoute = PUBLIC_PATHS.includes(location.pathname);
+
   // One-shot session bootstrap: the access token only ever lives in memory
   // (ADR 0004), so a fresh page load has none — but the httpOnly refresh
-  // cookie may still be good. Firing this before any route renders lets
-  // baseQueryWithReauth's existing 401-triggered silent refresh run and
+  // cookie may still be good. Firing this before any protected route renders
+  // lets baseQueryWithReauth's existing 401-triggered silent refresh run and
   // repopulate credentials; ProtectedRoute must not get a chance to bounce
   // the user to /login while that's still in flight.
-  const { isLoading, isUninitialized } = useGetMeQuery();
+  //
+  // Skipped on /login and /register: a visitor deliberately navigating to
+  // the login form must not silently rotate and adopt a stale previous
+  // user's session just because their (still-valid) refresh cookie is
+  // present — that's a real session-adoption hazard on a shared device, not
+  // a "stay logged in" convenience. Also skipped once an access token is
+  // already in memory (e.g. right after an explicit login) — there's
+  // nothing left to bootstrap at that point.
+  const skipBootstrap = isPublicRoute || accessToken !== null;
+  const { isLoading, isUninitialized } = useGetMeQuery(undefined, { skip: skipBootstrap });
 
-  if (isUninitialized || isLoading) {
+  if (!skipBootstrap && (isUninitialized || isLoading)) {
     return null;
   }
 
