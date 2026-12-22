@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import {
   useListWorkspacesQuery,
   useCreateWorkspaceMutation,
@@ -82,6 +83,9 @@ function WorkspaceRow({
             )}
           </div>
           <div className="flex gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/workspaces/${workspace.id}`}>Open</Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={startRename}>
               Rename
             </Button>

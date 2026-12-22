@@ -1,14 +1,21 @@
-import { Routes, Route, useLocation } from 'react-router-dom';
+import { Routes, Route, useLocation, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 import { AppShell } from './components/AppShell';
 import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
 import { WorkspacesPage } from './features/workspaces/WorkspacesPage';
+import { NotesLayout } from './features/notes/NotesLayout';
 import { useGetMeQuery } from './services/authApi';
 import { selectAccessToken } from './store/authSlice';
 
 const PUBLIC_PATHS = ['/login', '/register'];
+
+// Task 5 replaces this with the real editor route element.
+function NotePlaceholder() {
+  const { noteId } = useParams<{ noteId: string }>();
+  return <div>{noteId}</div>;
+}
 
 function App() {
   const location = useLocation();
@@ -62,6 +69,22 @@ function App() {
           </ProtectedRoute>
         }
       />
+      <Route
+        path="/workspaces/:workspaceId"
+        element={
+          <ProtectedRoute>
+            <AppShell>
+              <NotesLayout />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      >
+        <Route
+          index
+          element={<p className="text-text-muted">Select or create a note to get started.</p>}
+        />
+        <Route path="notes/:noteId" element={<NotePlaceholder />} />
+      </Route>
     </Routes>
   );
 }

@@ -1,0 +1,113 @@
+import type { ApiResponse } from '@notion-pro/shared-types';
+import { apiClient } from './apiClient';
+
+export interface NoteDTO {
+  id: string;
+  ownerId: string;
+  workspaceId: string;
+  parentId: string | null;
+  title: string;
+  content: Record<string, unknown>;
+  plainText: string;
+  tags: string[];
+  isFavorite: boolean;
+  status: 'active' | 'archived' | 'trashed';
+  contentVersion: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface ListNotesResponse {
+  items: NoteDTO[];
+  nextCursor: string | null;
+}
+
+interface ListNotesRequest {
+  workspaceId: string;
+  status?: NoteDTO['status'];
+  isFavorite?: boolean;
+}
+
+interface CreateNoteRequest {
+  workspaceId: string;
+  title?: string;
+  parentId?: string | null;
+}
+
+interface UpdateNoteRequest {
+  id: string;
+  title?: string;
+  content?: Record<string, unknown>;
+  contentVersion?: number;
+  parentId?: string | null;
+  tags?: string[];
+}
+
+// The backend's HTTP status always agrees with the envelope's `success`
+// flag, so by the time we get here `response.success` is true — this just
+// narrows the type to unwrap the envelope for callers.
+function unwrap<T>(response: ApiResponse<T>): T {
+  if (!response.success) {
+    throw new Error(response.error.message);
+  }
+  return response.data;
+}
+
+// No `parentId` filter here by design — the backend's GET /notes doesn't
+// accept one either (Task 2 cut it deliberately), so one call fetches the
+// whole active tree for a workspace and the sidebar builds the nesting
+// client-side.
+function listNotesQuery({ workspaceId, status, isFavorite }: ListNotesRequest): string {
+  const params = new URLSearchParams({ workspaceId });
+  if (status) params.set('status', status);
+  if (isFavorite !== undefined) params.set('isFavorite', String(isFavorite));
+  return `/notes?${params.toString()}`;
+}
+
+export const notesApi = apiClient.injectEndpoints({
+  endpoints: (builder) => ({
+    listNotes: builder.query<ListNotesResponse, ListNotesRequest>({
+      query: listNotesQuery,
+      transformResponse: (response: ApiResponse<ListNotesResponse>) => unwrap(response),
+    }),
+    createNote: builder.mutation<NoteDTO, CreateNoteRequest>({
+      query: (body) => ({ url: '/notes', method: 'POST', body }),
+      transformResponse: (response: ApiResponse<NoteDTO>) => unwrap(response),
+    }),
+    getNote: builder.query<NoteDTO, string>({
+      query: (id) => `/notes/${id}`,
+      transformResponse: (response: ApiResponse<NoteDTO>) => unwrap(response),
+    }),
+    updateNote: builder.mutation<NoteDTO, UpdateNoteRequest>({
+      query: ({ id, ...body }) => ({ url: `/notes/${id}`, method: 'PATCH', body }),
+      transformResponse: (response: ApiResponse<NoteDTO>) => unwrap(response),
+    }),
+    trashNote: builder.mutation<NoteDTO, string>({
+      query: (id) => ({ url: `/notes/${id}`, method: 'DELETE' }),
+      transformResponse: (response: ApiResponse<NoteDTO>) => unwrap(response),
+    }),
+    restoreNote: builder.mutation<NoteDTO, string>({
+      query: (id) => ({ url: `/notes/${id}/restore`, method: 'POST' }),
+      transformResponse: (response: ApiResponse<NoteDTO>) => unwrap(response),
+    }),
+    archiveNote: builder.mutation<NoteDTO, string>({
+      query: (id) => ({ url: `/notes/${id}/archive`, method: 'POST' }),
+      transformResponse: (response: ApiResponse<NoteDTO>) => unwrap(response),
+    }),
+    toggleFavorite: builder.mutation<NoteDTO, string>({
+      query: (id) => ({ url: `/notes/${id}/favorite`, method: 'POST' }),
+      transformResponse: (response: ApiResponse<NoteDTO>) => unwrap(response),
+    }),
+  }),
+});
+
+export const {
+  useListNotesQuery,
+  useCreateNoteMutation,
+  useGetNoteQuery,
+  useUpdateNoteMutation,
+  useTrashNoteMutation,
+  useRestoreNoteMutation,
+  useArchiveNoteMutation,
+  useToggleFavoriteMutation,
+} = notesApi;
