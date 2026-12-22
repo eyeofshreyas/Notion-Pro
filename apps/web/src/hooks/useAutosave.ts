@@ -11,6 +11,16 @@ export interface UseAutosaveResult {
 // calling `save`. The initial render never triggers a save — a freshly
 // loaded note shouldn't autosave itself back unchanged the moment it's
 // displayed; only a real edit (a value change after mount) starts the timer.
+//
+// At most one `save()` call is ever in flight. If the debounce timer fires
+// again while a previous save hasn't settled yet, the new save is deferred
+// instead of firing concurrently — two PATCHes in flight at once would both
+// carry whatever version/baseline the caller captured before either
+// resolved, and the server would reject the second as a conflict even though
+// it's really just the same user's next edit racing their own prior save.
+// Once the in-flight save settles, a deferred save fires immediately (no
+// extra debounce wait) for the latest value, but only if it actually changed
+// since the save that's finishing was started.
 export function useAutosave<T>(
   value: T,
   save: (value: T) => Promise<unknown>,
@@ -28,6 +38,19 @@ export function useAutosave<T>(
   saveRef.current = save;
 
   const isFirstRender = useRef(true);
+  const mountedRef = useRef(true);
+
+  const inFlightRef = useRef(false);
+  const pendingRef = useRef(false);
+  const savingValueRef = useRef(value);
+  const latestValueRef = useRef(value);
+  latestValueRef.current = value;
+
+  useEffect(() => {
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (isFirstRender.current) {
@@ -35,27 +58,55 @@ export function useAutosave<T>(
       return;
     }
 
-    let cancelled = false;
     const timer = setTimeout(() => {
-      setStatus('saving');
-      saveRef.current(value).then(
+      runSave(value);
+    }, delayMs);
+
+    function runSave(valueToSave: T) {
+      if (inFlightRef.current) {
+        // A save is already in flight — don't fire a second concurrent one.
+        // Remember that a newer value showed up; retryIfPending() picks it
+        // up once the in-flight save settles.
+        pendingRef.current = true;
+        return;
+      }
+
+      inFlightRef.current = true;
+      savingValueRef.current = valueToSave;
+      if (mountedRef.current) setStatus('saving');
+
+      saveRef.current(valueToSave).then(
         () => {
-          if (!cancelled) {
+          inFlightRef.current = false;
+          if (mountedRef.current) {
             setStatus('saved');
             setError(null);
           }
+          retryIfPending();
         },
         (err: unknown) => {
-          if (!cancelled) {
+          inFlightRef.current = false;
+          if (mountedRef.current) {
             setStatus('error');
             setError(err);
           }
+          retryIfPending();
         },
       );
-    }, delayMs);
+    }
+
+    function retryIfPending() {
+      if (!pendingRef.current) return;
+      pendingRef.current = false;
+      // Only re-save if the value actually moved on since the save that just
+      // finished was started — otherwise this would re-send an identical
+      // save for no reason.
+      if (latestValueRef.current !== savingValueRef.current) {
+        runSave(latestValueRef.current);
+      }
+    }
 
     return () => {
-      cancelled = true;
       clearTimeout(timer);
     };
   }, [value, delayMs]);

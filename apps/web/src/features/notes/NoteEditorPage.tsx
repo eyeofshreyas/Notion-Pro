@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query/react';
 import type { ApiResponse } from '@notion-pro/shared-types';
@@ -56,21 +56,45 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
   // than wiring a cache update for it.
   const contentVersionRef = useRef(note.contentVersion);
 
-  // Memoized so the debounce effect in useAutosave only resets when title or
-  // content actually change — a new `{ title, content }` literal every
-  // render (e.g. when autosave's own status flips to "saved") would
-  // otherwise look like a fresh edit and re-trigger the debounce forever.
-  const value = useMemo(() => ({ title, content }), [title, content]);
+  // Title and content are autosaved independently, not bundled into one
+  // `updateNote` call. The backend only skips its atomic contentVersion
+  // check when `content` is omitted entirely (note.service.ts) — bundling
+  // them would make every title-only edit carry `content`/`contentVersion`
+  // too, so a title tweak could get a false NOTE_CONFLICT from someone
+  // else's unrelated content edit. Splitting them means the title save can
+  // never conflict, and only the content save's error can ever be a real
+  // conflict.
+  const { status: contentStatus, error: contentError } = useAutosave(
+    content,
+    async (nextContent) => {
+      const saved = await updateNote({
+        id: note.id,
+        content: nextContent,
+        contentVersion: contentVersionRef.current,
+      }).unwrap();
+      contentVersionRef.current = saved.contentVersion;
+    },
+  );
 
-  const { status, error } = useAutosave(value, async (next) => {
-    const saved = await updateNote({
-      id: note.id,
-      title: next.title,
-      content: next.content,
-      contentVersion: contentVersionRef.current,
-    }).unwrap();
-    contentVersionRef.current = saved.contentVersion;
+  const { status: titleStatus, error: titleError } = useAutosave(title, async (nextTitle) => {
+    await updateNote({ id: note.id, title: nextTitle }).unwrap();
   });
+
+  // Single combined status line for both saves: "saving" while either is in
+  // flight, otherwise an error (content's conflict-vs-generic distinction is
+  // preserved below since the title save can never produce a conflict), else
+  // "saved" if either just saved.
+  const status: AutosaveStatus =
+    contentStatus === 'saving' || titleStatus === 'saving'
+      ? 'saving'
+      : contentStatus === 'error'
+        ? 'error'
+        : titleStatus === 'error'
+          ? 'error'
+          : contentStatus === 'saved' || titleStatus === 'saved'
+            ? 'saved'
+            : 'idle';
+  const error = contentStatus === 'error' ? contentError : titleError;
 
   return (
     <div className="flex flex-col gap-4">

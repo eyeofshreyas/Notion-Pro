@@ -44,3 +44,40 @@ test('reflects error status when save rejects', async () => {
   expect(result.current.status).toBe('error');
   vi.useRealTimers();
 });
+
+test('defers a newer save until the in-flight one settles, then saves the latest value', async () => {
+  vi.useFakeTimers();
+  let resolveFirstSave: (() => void) | undefined;
+  const save = vi.fn().mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        resolveFirstSave = resolve;
+      }),
+  );
+  const { rerender } = renderHook(({ value }) => useAutosave(value, save, { delayMs: 10 }), {
+    initialProps: { value: 'a' },
+  });
+
+  // Start a save that won't resolve until we say so.
+  rerender({ value: 'b' });
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledWith('b');
+
+  // A newer edit arrives, and its debounce timer fires, while the first
+  // save is still pending — this must not start a second concurrent save.
+  rerender({ value: 'c' });
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(save).toHaveBeenCalledTimes(1);
+
+  // Once the in-flight save settles, the deferred save for the latest value
+  // fires immediately.
+  await act(async () => {
+    resolveFirstSave?.();
+    await Promise.resolve();
+  });
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save).toHaveBeenLastCalledWith('c');
+
+  vi.useRealTimers();
+});
