@@ -30,10 +30,12 @@ const sessionSchema = new Schema<ISession>(
         return ret;
       },
     },
-  }
+  },
 );
 
 sessionSchema.index({ userId: 1, familyId: 1 });
 sessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+sessionSchema.index({ refreshTokenHash: 1 }, { unique: true });
+sessionSchema.index({ familyId: 1 });
 
 export const Session = model<ISession>('Session', sessionSchema);
