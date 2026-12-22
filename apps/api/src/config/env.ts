@@ -11,6 +11,12 @@ const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string(),
   AI_SERVICE_URL: z.string(),
   INTERNAL_SERVICE_SECRET: z.string(),
+  // Optional, default-off: how many hops of X-Forwarded-For to trust for
+  // req.ip (used by the rate limiters). Unset keeps today's behavior
+  // (req.ip = raw socket address), which is correct in dev/test and behind
+  // no proxy. Setting it is a deployment-topology decision (Phase 9,
+  // once there's a real reverse proxy in front of the API) — wiring only.
+  TRUST_PROXY_HOPS: z.coerce.number().optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

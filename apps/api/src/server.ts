@@ -11,6 +11,9 @@ import { fail } from './lib/apiResponse.js';
 
 export function createServer(env: AppEnv, checks: HealthCheck[]): Express {
   const app = express();
+  if (env.TRUST_PROXY_HOPS !== undefined) {
+    app.set('trust proxy', env.TRUST_PROXY_HOPS);
+  }
   app.use(helmet());
   app.use(cors({ origin: env.WEB_ORIGIN, credentials: true }));
   app.use(cookieParser());
