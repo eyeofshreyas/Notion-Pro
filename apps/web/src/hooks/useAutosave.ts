@@ -58,7 +58,10 @@ export function useAutosave<T>(
       return;
     }
 
+    let hasFired = false;
+
     const timer = setTimeout(() => {
+      hasFired = true;
       runSave(value);
     }, delayMs);
 
@@ -108,6 +111,19 @@ export function useAutosave<T>(
 
     return () => {
       clearTimeout(timer);
+      // The form this hook lives in is keyed by note id (remounts on
+      // navigation) — so a plain clearTimeout here would silently discard
+      // the user's last edit if they navigate away inside the debounce
+      // window. `!mountedRef.current` means this cleanup is the real
+      // unmount, not just a re-run for a newer value: the mountedRef effect
+      // above is declared first, so its cleanup already flipped the flag
+      // earlier in this same unmount pass, while a plain value-change
+      // cleanup never touches it. Flush the pending save instead of
+      // dropping it; `runSave`'s own mountedRef checks already make it safe
+      // to fire post-unmount (it just won't touch `status`/`error` state).
+      if (!hasFired && !mountedRef.current) {
+        runSave(value);
+      }
     };
   }, [value, delayMs]);
 

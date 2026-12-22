@@ -45,6 +45,21 @@ test('reflects error status when save rejects', async () => {
   vi.useRealTimers();
 });
 
+test('flushes a pending debounced save on unmount instead of dropping it', () => {
+  vi.useFakeTimers();
+  const save = vi.fn().mockResolvedValue(undefined);
+  const { rerender, unmount } = renderHook(
+    ({ value }) => useAutosave(value, save, { delayMs: 800 }),
+    { initialProps: { value: 'a' } },
+  );
+  rerender({ value: 'ab' });
+  // Unmount well inside the 800ms debounce window — the timer never fires.
+  unmount();
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledWith('ab');
+  vi.useRealTimers();
+});
+
 test('defers a newer save until the in-flight one settles, then saves the latest value', async () => {
   vi.useFakeTimers();
   let resolveFirstSave: (() => void) | undefined;
