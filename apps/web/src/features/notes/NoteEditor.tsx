@@ -15,11 +15,20 @@ import TableCell from '@tiptap/extension-table-cell';
 // calls and paste/autolink, not just one path in.
 const SAFE_LINK_PROTOCOLS = ['http:', 'https:', 'mailto:'];
 
-function isSafeLinkUri(uri: string): boolean {
+export function isSafeLinkUri(uri: string): boolean {
   if (!uri) return true;
-  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(uri);
-  if (!hasScheme) return true; // relative link, e.g. "/workspaces/123"
-  return SAFE_LINK_PROTOCOLS.some((protocol) => uri.toLowerCase().startsWith(protocol));
+  try {
+    // Resolve against the page's own origin so a real relative link (no
+    // scheme) comes back with http(s):, needing no separate "no scheme ->
+    // allow" branch. The WHATWG URL parser (same normalization real
+    // browsers use) strips tab/newline/carriage-return before scheme
+    // detection, so "java\tscript:alert(1)" still resolves to protocol
+    // "javascript:" here instead of slipping past a naive regex.
+    const parsed = new URL(uri, window.location.origin);
+    return SAFE_LINK_PROTOCOLS.includes(parsed.protocol);
+  } catch {
+    return false;
+  }
 }
 
 export interface NoteEditorProps {
@@ -31,10 +40,16 @@ export interface NoteEditorProps {
 // The extension set, and every option shown here, is fixed by ADR 0009 —
 // not an implementer's choice. Autosave/debounce (Task 6) is deliberately
 // not this component's job: it reports every `update` event verbatim.
+//
+// StarterKit v3 bundles its own default-configured Link and Underline
+// internally unless told not to — disabling them here is required, not
+// cosmetic: a live duplicate pair would use TipTap's wider default
+// isAllowedUri, not isSafeLinkUri below, silently reopening the XSS hole
+// this file exists to close.
 export function NoteEditor({ content, onChange, editable = true }: NoteEditorProps) {
   const editor = useEditor({
     extensions: [
-      StarterKit,
+      StarterKit.configure({ link: false, underline: false }),
       Underline,
       Link.configure({
         openOnClick: false,

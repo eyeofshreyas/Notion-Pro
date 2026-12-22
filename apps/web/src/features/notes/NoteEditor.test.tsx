@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
-import { NoteEditor } from './NoteEditor';
+import { NoteEditor, isSafeLinkUri } from './NoteEditor';
 
 const DOC_WITH_HELLO = {
   type: 'doc',
@@ -42,4 +42,29 @@ test('does not call onChange on initial render', async () => {
   render(<NoteEditor content={DOC_WITH_HELLO} onChange={onChange} />);
   await screen.findByText('Hello');
   expect(onChange).not.toHaveBeenCalled();
+});
+
+describe('isSafeLinkUri', () => {
+  // Regression coverage for the control-character scheme-sniffing bypass: a
+  // hand-rolled regex that didn't strip tab/newline/CR before matching a
+  // scheme treated "java\tscript:alert(1)" as schemeless (so "safe,
+  // relative") while a real browser still strips those characters and
+  // executes it as javascript:. Parsing with the native URL constructor
+  // (same normalization browsers apply) closes this.
+  test.each([
+    'javascript:alert(1)',
+    'java\tscript:alert(1)',
+    'java\nscript:alert(1)',
+    '\tjavascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+  ])('rejects %j', (uri) => {
+    expect(isSafeLinkUri(uri)).toBe(false);
+  });
+
+  test.each(['http://example.com', 'https://example.com', 'mailto:a@b.com', '/workspaces/123', ''])(
+    'accepts %j',
+    (uri) => {
+      expect(isSafeLinkUri(uri)).toBe(true);
+    },
+  );
 });
