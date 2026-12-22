@@ -106,6 +106,9 @@ function WorkspaceRow({
             <Button asChild variant="outline" size="sm">
               <Link to={`/workspaces/${workspace.id}`}>Open</Link>
             </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/workspaces/${workspace.id}/documents`}>Documents</Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={startRename}>
               Rename
             </Button>

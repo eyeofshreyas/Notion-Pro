@@ -1,4 +1,4 @@
-import { Routes, Route, useLocation } from 'react-router-dom';
+import { Routes, Route, useLocation, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 import { AppShell } from './components/AppShell';
@@ -8,8 +8,19 @@ import { WorkspacesPage } from './features/workspaces/WorkspacesPage';
 import { NotesLayout } from './features/notes/NotesLayout';
 import { NoteEditorPage } from './features/notes/NoteEditorPage';
 import { TrashView } from './features/notes/TrashView';
+import { DocumentsPage } from './features/documents/DocumentsPage';
 import { useGetMeQuery } from './services/authApi';
 import { selectAccessToken } from './store/authSlice';
+
+// DocumentsPage takes `workspaceId` as a prop (so it's independently
+// testable, same as NotesSidebar), but as a route element it only has the
+// param from the URL — this is the same bridge NotesLayout already is for
+// NotesSidebar, just for this one leaf route instead of a whole layout.
+function DocumentsRoute() {
+  const { workspaceId } = useParams<{ workspaceId: string }>();
+  if (!workspaceId) return null;
+  return <DocumentsPage workspaceId={workspaceId} />;
+}
 
 const PUBLIC_PATHS = ['/login', '/register'];
 
@@ -81,6 +92,7 @@ function App() {
         />
         <Route path="notes/:noteId" element={<NoteEditorPage />} />
         <Route path="trash" element={<TrashView />} />
+        <Route path="documents" element={<DocumentsRoute />} />
       </Route>
     </Routes>
   );
