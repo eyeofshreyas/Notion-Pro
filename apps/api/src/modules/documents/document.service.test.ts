@@ -234,6 +234,57 @@ test('getDocumentFile returns the stored buffer and original metadata', async ()
   expect(file.originalFileName).toBe('a.txt');
 });
 
+test('createDocument marks the row failed instead of throwing when enqueue fails', async () => {
+  vi.mocked(enqueueDocumentIngest).mockRejectedValueOnce(new Error('Redis unavailable'));
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+
+  const doc = await createDocument(
+    'user-A',
+    {
+      workspaceId: ws.id,
+      originalFileName: 'a.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('hi'),
+    },
+    deps,
+  );
+
+  expect(doc.status).toBe('failed');
+  expect(doc.processingError).toBeTruthy();
+
+  const row = await Document.findById(doc.id);
+  expect(row!.status).toBe('failed');
+  expect(row!.processingError).toBeTruthy();
+});
+
+test('reprocessDocument marks the row failed instead of throwing when enqueue fails', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const doc = await createDocument(
+    'user-A',
+    {
+      workspaceId: ws.id,
+      originalFileName: 'a.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('hi'),
+    },
+    deps,
+  );
+  await Document.updateOne(
+    { _id: doc.id },
+    { $set: { status: 'failed', processingError: 'oops' } },
+  );
+
+  vi.mocked(enqueueDocumentIngest).mockRejectedValueOnce(new Error('Redis unavailable'));
+  const result = await reprocessDocument('user-A', doc.id);
+
+  expect(result.status).toBe('failed');
+  expect(result.processingError).toBeTruthy();
+
+  const row = await Document.findById(doc.id);
+  expect(row!.status).toBe('failed');
+  expect(row!.processingError).toBeTruthy();
+});
+
 test('reprocessDocument resets status to queued, clears processingError, and re-enqueues', async () => {
   const ws = await createWorkspace('user-A', { name: 'WS' });
   const doc = await createDocument(

@@ -90,7 +90,17 @@ export async function createDocument(
     chunkCount: 0,
   });
 
-  await enqueueDocumentIngest(doc._id.toString());
+  // If Redis/BullMQ is unavailable, don't leave the row stuck at 'queued'
+  // with no job ever enqueued — mark it failed so it's visible and
+  // reprocessable instead of letting the enqueue error bubble out of an
+  // otherwise-successful upload.
+  try {
+    await enqueueDocumentIngest(doc._id.toString());
+  } catch {
+    doc.status = 'failed';
+    doc.processingError = 'Failed to queue document for processing';
+    await doc.save();
+  }
 
   return toDTO(doc);
 }
@@ -187,7 +197,15 @@ export async function reprocessDocument(ownerId: string, documentId: string): Pr
   );
   if (!doc) throw new DocumentNotFoundError();
 
-  await enqueueDocumentIngest(doc._id.toString());
+  // Same enqueue-failure handling as createDocument: don't strand the row
+  // at 'queued' with no job behind it.
+  try {
+    await enqueueDocumentIngest(doc._id.toString());
+  } catch {
+    doc.status = 'failed';
+    doc.processingError = 'Failed to queue document for processing';
+    await doc.save();
+  }
 
   return toDTO(doc);
 }
