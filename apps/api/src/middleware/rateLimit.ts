@@ -55,3 +55,13 @@ export const searchRateLimiter: RequestHandler = rateLimit({
   legacyHeaders: false,
   handler: rateLimitedHandler,
 });
+
+// ponytail: 20 req / 15 min per IP, same budget as uploadRateLimiter — a
+// reasonable default for an expensive LLM-backed route, not a tuned value.
+export const chatRateLimiter: RequestHandler = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: rateLimitedHandler,
+});

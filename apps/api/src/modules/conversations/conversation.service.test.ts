@@ -195,6 +195,21 @@ test('askQuestion persists nothing when the AI service call fails', async () => 
   expect(await Message.countDocuments({ conversationId: conv.id })).toBe(0);
 });
 
+// Plan-defect fix (surfaced by the route test against a genuinely
+// unreachable AI service): a non-2xx *response* is only one way the AI
+// service call can fail — a connection-level failure makes fetch itself
+// reject, not resolve with a bad status, and that must map to the same
+// ChatServiceUnavailableError, not propagate as a raw, uncategorized error.
+test('askQuestion treats a network-level fetch failure as ChatServiceUnavailableError', async () => {
+  const conv = await createConversation('u1', { workspaceId: ws.id });
+  deps.fetchImpl.mockRejectedValue(new TypeError('fetch failed'));
+
+  await expect(askQuestion('u1', conv.id, { content: 'hi' }, deps)).rejects.toBeInstanceOf(
+    ChatServiceUnavailableError,
+  );
+  expect(await Message.countDocuments({ conversationId: conv.id })).toBe(0);
+});
+
 test('askQuestion sends only the 10 most recent prior messages as history', async () => {
   const conv = await createConversation('u1', { workspaceId: ws.id });
   for (let i = 0; i < 11; i++) {

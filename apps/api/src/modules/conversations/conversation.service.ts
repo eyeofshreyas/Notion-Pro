@@ -220,21 +220,30 @@ export async function askQuestion(
   const history = recentMessages.reverse().map((m) => ({ role: m.role, content: m.content }));
 
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const response = await fetchImpl(`${deps.aiServiceUrl}/internal/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': deps.internalServiceSecret },
-    body: JSON.stringify({
-      query: input.content,
-      owner_id: ownerId,
-      workspace_id: conv.workspaceId,
-      scope: { type: conv.scope.type, source_ids: conv.scope.sourceIds },
-      history,
-    }),
-    signal: AbortSignal.timeout(CHAT_FETCH_TIMEOUT_MS),
-  });
-
-  // Nothing written yet, so there's nothing to roll back on failure — a
+  // A non-2xx response is only one way this call can fail — a
+  // connection-level problem (service down, DNS failure, timeout abort)
+  // makes fetch itself reject instead of resolving with a bad status, and
+  // that must collapse to the same ChatServiceUnavailableError rather than
+  // propagate as a raw, uncategorized error. Nothing is written yet at
+  // this point, so there's nothing to roll back on failure either way — a
   // failed exchange must never leave a half-saved question with no answer.
+  let response: Response;
+  try {
+    response = await fetchImpl(`${deps.aiServiceUrl}/internal/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': deps.internalServiceSecret },
+      body: JSON.stringify({
+        query: input.content,
+        owner_id: ownerId,
+        workspace_id: conv.workspaceId,
+        scope: { type: conv.scope.type, source_ids: conv.scope.sourceIds },
+        history,
+      }),
+      signal: AbortSignal.timeout(CHAT_FETCH_TIMEOUT_MS),
+    });
+  } catch {
+    throw new ChatServiceUnavailableError();
+  }
   if (!response.ok) {
     throw new ChatServiceUnavailableError();
   }
