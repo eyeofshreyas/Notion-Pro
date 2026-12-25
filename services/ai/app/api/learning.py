@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from app.core.internal_auth import require_internal_secret
 from app.learning.flashcards import generate_flashcards
+from app.learning.quiz import generate_quiz
 from app.learning.summary import generate_summary
 
 router = APIRouter(
@@ -36,5 +37,14 @@ def flashcards(body: LearningToolRequest):
     # Plain `def`, not `async def`: same rationale as summarize's handler
     # above - this one also makes a blocking LLM call.
     return generate_flashcards(
+        body.source_type, body.owner_id, body.workspace_id, body.source_id, body.content
+    )
+
+
+@router.post("/quiz")
+def quiz(body: LearningToolRequest):
+    # Plain `def`, not `async def`: same rationale as summarize's handler
+    # above - this one also makes a blocking LLM call.
+    return generate_quiz(
         body.source_type, body.owner_id, body.workspace_id, body.source_id, body.content
     )
