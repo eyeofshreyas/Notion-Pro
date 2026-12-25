@@ -99,3 +99,18 @@ def test_quiz_endpoint_calls_generate_quiz_and_returns_its_result(mocker):
     assert response.status_code == 200
     assert response.json() == {"questions": [{"question": "Q?", "answer": "A"}]}
     gen_spy.assert_called_once_with("note", "u1", "w1", "n1", "x")
+
+
+def test_concepts_endpoint_calls_generate_concepts_and_returns_its_result(mocker):
+    gen_spy = mocker.patch(
+        "app.api.learning.generate_concepts",
+        return_value={"concepts": [{"term": "T", "explanation": "E"}]},
+    )
+    response = client.post(
+        "/internal/concepts",
+        headers={"X-Internal-Secret": settings.internal_service_secret},
+        json=_REQUEST_BODY,
+    )
+    assert response.status_code == 200
+    assert response.json() == {"concepts": [{"term": "T", "explanation": "E"}]}
+    gen_spy.assert_called_once_with("note", "u1", "w1", "n1", "x")
