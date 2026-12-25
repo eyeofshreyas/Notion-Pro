@@ -5,8 +5,10 @@ import {
   listConversations,
   getConversation,
   deleteConversation,
+  askQuestion,
   ConversationNotFoundError,
   InvalidSourceScopeError,
+  ChatServiceUnavailableError,
 } from './conversation.service';
 import { Conversation } from './conversation.model';
 import { Message } from './message.model';
@@ -137,4 +139,95 @@ test("deleteConversation throws ConversationNotFoundError for another user's con
   await expect(deleteConversation('other-user', conv.id)).rejects.toBeInstanceOf(
     ConversationNotFoundError,
   );
+});
+
+let deps: { aiServiceUrl: string; internalServiceSecret: string; fetchImpl: ReturnType<typeof vi.fn> };
+
+beforeEach(() => {
+  deps = {
+    aiServiceUrl: 'http://127.0.0.1:1',
+    internalServiceSecret: 'test-internal-secret',
+    fetchImpl: vi.fn(),
+  };
+});
+
+test("askQuestion throws ConversationNotFoundError for another user's conversation", async () => {
+  const conv = await createConversation('u1', { workspaceId: ws.id });
+  await expect(
+    askQuestion('other-user', conv.id, { content: 'hi' }, deps),
+  ).rejects.toBeInstanceOf(ConversationNotFoundError);
+});
+
+test("askQuestion saves the user and assistant messages and bumps the conversation's updatedAt", async () => {
+  const conv = await createConversation('u1', { workspaceId: ws.id });
+  deps.fetchImpl.mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        answer: 'The answer',
+        citations: [
+          { source_type: 'note', source_id: 's1', chunk_id: 's1:0', title: 'T', page_number: null, content: 'excerpt' },
+        ],
+      }),
+      { status: 200 },
+    ),
+  );
+  const before = (await Conversation.findById(conv.id))!.updatedAt;
+
+  const result = await askQuestion('u1', conv.id, { content: 'What is X?' }, deps);
+
+  expect(result.userMessage).toMatchObject({ role: 'user', content: 'What is X?' });
+  expect(result.assistantMessage).toMatchObject({
+    role: 'assistant',
+    content: 'The answer',
+    sources: [{ sourceType: 'note', sourceId: 's1', chunkId: 's1:0', title: 'T', pageNumber: null, excerpt: 'excerpt' }],
+  });
+  const after = (await Conversation.findById(conv.id))!.updatedAt;
+  expect(after.getTime()).toBeGreaterThan(before.getTime());
+});
+
+test('askQuestion persists nothing when the AI service call fails', async () => {
+  const conv = await createConversation('u1', { workspaceId: ws.id });
+  deps.fetchImpl.mockResolvedValue(new Response('', { status: 502 }));
+
+  await expect(askQuestion('u1', conv.id, { content: 'hi' }, deps)).rejects.toBeInstanceOf(
+    ChatServiceUnavailableError,
+  );
+  expect(await Message.countDocuments({ conversationId: conv.id })).toBe(0);
+});
+
+test('askQuestion sends only the 10 most recent prior messages as history', async () => {
+  const conv = await createConversation('u1', { workspaceId: ws.id });
+  for (let i = 0; i < 11; i++) {
+    await Message.create({ conversationId: conv.id, ownerId: 'u1', role: 'user', content: `m${i}` });
+  }
+  deps.fetchImpl.mockResolvedValue(
+    new Response(JSON.stringify({ answer: 'a', citations: [] }), { status: 200 }),
+  );
+
+  await askQuestion('u1', conv.id, { content: 'new' }, deps);
+
+  const body = JSON.parse(deps.fetchImpl.mock.calls[0][1].body as string);
+  expect(body.history).toHaveLength(10);
+  expect(body.history[0].content).toBe('m1');
+  expect(body.history[9].content).toBe('m10');
+});
+
+test("askQuestion forwards the conversation's own stored scope to the AI service", async () => {
+  const note = await Note.create({
+    ownerId: 'u1', workspaceId: ws.id, title: 'N', content: {}, plainText: '',
+  });
+  const conv = await createConversation('u1', {
+    workspaceId: ws.id,
+    scope: { type: 'selected_sources', sourceIds: [note._id.toString()] },
+  });
+  deps.fetchImpl.mockResolvedValue(
+    new Response(JSON.stringify({ answer: 'a', citations: [] }), { status: 200 }),
+  );
+
+  await askQuestion('u1', conv.id, { content: 'hi' }, deps);
+
+  const body = JSON.parse(deps.fetchImpl.mock.calls[0][1].body as string);
+  expect(body.scope).toEqual({ type: 'selected_sources', source_ids: [note._id.toString()] });
+  expect(body.owner_id).toBe('u1');
+  expect(body.workspace_id).toBe(ws.id);
 });

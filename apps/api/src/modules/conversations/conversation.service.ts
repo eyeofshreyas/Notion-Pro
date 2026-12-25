@@ -45,10 +45,26 @@ export class InvalidSourceScopeError extends Error {
   }
 }
 
+export class ChatServiceUnavailableError extends Error {
+  constructor() {
+    super('The AI service is unavailable');
+    this.name = 'ChatServiceUnavailableError';
+  }
+}
+
 // The most recent messages a getConversation call returns — a fixed display
 // cap, not pagination; an unbounded fetch would make a long-running
 // conversation's read cost and payload size grow without limit.
 const MAX_MESSAGES_RETURNED = 50;
+
+// How many prior messages askQuestion sends to the AI service as chat
+// history — a fixed, simple cap, not a tuned value.
+const MAX_HISTORY_MESSAGES = 10;
+
+// Deliberately longer than the AI service's own 60s OpenAI-call timeout, so
+// Express never clips a response the AI service was still waiting on — the
+// AI service's bound is what actually fires first on a hang.
+const CHAT_FETCH_TIMEOUT_MS = 65000;
 
 function toDTO(doc: IConversation & { _id: Types.ObjectId }): ConversationDTO {
   return {
@@ -185,4 +201,83 @@ export async function deleteConversation(ownerId: string, conversationId: string
   const doc = await Conversation.findOneAndDelete({ _id: conversationId, ownerId });
   if (!doc) throw new ConversationNotFoundError();
   await Message.deleteMany({ conversationId: doc._id.toString() });
+}
+
+export async function askQuestion(
+  ownerId: string,
+  conversationId: string,
+  input: { content: string },
+  deps: { aiServiceUrl: string; internalServiceSecret: string; fetchImpl?: typeof fetch },
+): Promise<{ userMessage: MessageDTO; assistantMessage: MessageDTO }> {
+  assertValidId(conversationId);
+  const conv = await Conversation.findOne({ _id: conversationId, ownerId });
+  if (!conv) throw new ConversationNotFoundError();
+
+  // Oldest-of-the-last-10 first, matching chat-turn order.
+  const recentMessages = await Message.find({ conversationId: conv._id.toString() })
+    .sort({ createdAt: -1 })
+    .limit(MAX_HISTORY_MESSAGES);
+  const history = recentMessages.reverse().map((m) => ({ role: m.role, content: m.content }));
+
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const response = await fetchImpl(`${deps.aiServiceUrl}/internal/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': deps.internalServiceSecret },
+    body: JSON.stringify({
+      query: input.content,
+      owner_id: ownerId,
+      workspace_id: conv.workspaceId,
+      scope: { type: conv.scope.type, source_ids: conv.scope.sourceIds },
+      history,
+    }),
+    signal: AbortSignal.timeout(CHAT_FETCH_TIMEOUT_MS),
+  });
+
+  // Nothing written yet, so there's nothing to roll back on failure — a
+  // failed exchange must never leave a half-saved question with no answer.
+  if (!response.ok) {
+    throw new ChatServiceUnavailableError();
+  }
+
+  const { answer, citations } = (await response.json()) as {
+    answer: string;
+    citations: Array<{
+      source_type: 'note' | 'document';
+      source_id: string;
+      chunk_id: string;
+      title: string;
+      page_number: number | null;
+      content: string;
+    }>;
+  };
+
+  const userMsg = await Message.create({
+    conversationId: conv._id.toString(),
+    ownerId,
+    role: 'user',
+    content: input.content,
+  });
+  const assistantMsg = await Message.create({
+    conversationId: conv._id.toString(),
+    ownerId,
+    role: 'assistant',
+    content: answer,
+    sources: citations.map((c) => ({
+      sourceType: c.source_type,
+      sourceId: c.source_id,
+      chunkId: c.chunk_id,
+      title: c.title,
+      pageNumber: c.page_number,
+      excerpt: c.content,
+    })),
+  });
+
+  // Bumps the conversation's recency position in listConversations — only
+  // activity (a new message), not just a rename, should move it.
+  await Conversation.findByIdAndUpdate(conv._id, { updatedAt: new Date() });
+
+  return {
+    userMessage: toMessageDTO(userMsg),
+    assistantMessage: toMessageDTO(assistantMsg),
+  };
 }
