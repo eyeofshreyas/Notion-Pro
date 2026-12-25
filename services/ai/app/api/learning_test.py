@@ -69,3 +69,18 @@ def test_summarize_endpoint_returns_500_when_generate_summary_raises(mocker):
         json=_REQUEST_BODY,
     )
     assert response.status_code == 500
+
+
+def test_flashcards_endpoint_calls_generate_flashcards_and_returns_its_result(mocker):
+    gen_spy = mocker.patch(
+        "app.api.learning.generate_flashcards",
+        return_value={"cards": [{"front": "Q", "back": "A"}]},
+    )
+    response = client.post(
+        "/internal/flashcards",
+        headers={"X-Internal-Secret": settings.internal_service_secret},
+        json=_REQUEST_BODY,
+    )
+    assert response.status_code == 200
+    assert response.json() == {"cards": [{"front": "Q", "back": "A"}]}
+    gen_spy.assert_called_once_with("note", "u1", "w1", "n1", "x")
