@@ -11,6 +11,10 @@ import {
   createSummary,
   listSummaries,
   deleteSummary,
+  generateFlashcards,
+  createFlashcardSet,
+  listFlashcardSets,
+  deleteFlashcardSet,
   EmptySourceContentError,
   ChatServiceUnavailableError,
   AiToolRecordNotFoundError,
@@ -19,6 +23,12 @@ import {
 type AiToolsRouterEnv = Pick<AppEnv, 'AI_SERVICE_URL' | 'INTERNAL_SERVICE_SECRET'>;
 
 const acceptSummarySchema = z.object({ content: z.string().min(1) }).strict();
+
+const acceptFlashcardSetSchema = z
+  .object({
+    cards: z.array(z.object({ front: z.string().min(1), back: z.string().min(1) }).strict()).min(1),
+  })
+  .strict();
 
 function parseSourceType(raw: string): 'note' | 'document' | null {
   if (raw === 'notes') return 'note';
@@ -117,6 +127,83 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
   router.delete('/summaries/:recordId', async (req, res, next) => {
     try {
       await deleteSummary(req.userId!, String(req.params.recordId));
+      ok(res, 200, { deleted: true });
+    } catch (err) {
+      handleServiceError(err, res, next);
+    }
+  });
+
+  router.post(
+    '/:sourceType/:sourceId/flashcard-sets/generate',
+    aiToolsRateLimiter,
+    async (req, res, next) => {
+      const sourceType = parseSourceType(String(req.params.sourceType));
+      if (!sourceType) {
+        fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
+        return;
+      }
+
+      try {
+        const result = await generateFlashcards(
+          req.userId!,
+          sourceType,
+          String(req.params.sourceId),
+          {
+            aiServiceUrl: env.AI_SERVICE_URL,
+            internalServiceSecret: env.INTERNAL_SERVICE_SECRET,
+          },
+        );
+        ok(res, 200, result);
+      } catch (err) {
+        handleServiceError(err, res, next);
+      }
+    },
+  );
+
+  router.post('/:sourceType/:sourceId/flashcard-sets', async (req, res, next) => {
+    const sourceType = parseSourceType(String(req.params.sourceType));
+    if (!sourceType) {
+      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
+      return;
+    }
+
+    const parsed = acceptFlashcardSetSchema.safeParse(req.body);
+    if (!parsed.success) {
+      fail(res, 400, 'Invalid flashcard set', 'VALIDATION_ERROR');
+      return;
+    }
+
+    try {
+      const flashcardSet = await createFlashcardSet(
+        req.userId!,
+        sourceType,
+        String(req.params.sourceId),
+        parsed.data.cards,
+      );
+      ok(res, 201, flashcardSet);
+    } catch (err) {
+      handleServiceError(err, res, next);
+    }
+  });
+
+  router.get('/:sourceType/:sourceId/flashcard-sets', async (req, res, next) => {
+    const sourceType = parseSourceType(String(req.params.sourceType));
+    if (!sourceType) {
+      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
+      return;
+    }
+
+    try {
+      const items = await listFlashcardSets(req.userId!, sourceType, String(req.params.sourceId));
+      ok(res, 200, items);
+    } catch (err) {
+      handleServiceError(err, res, next);
+    }
+  });
+
+  router.delete('/flashcard-sets/:recordId', async (req, res, next) => {
+    try {
+      await deleteFlashcardSet(req.userId!, String(req.params.recordId));
       ok(res, 200, { deleted: true });
     } catch (err) {
       handleServiceError(err, res, next);

@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { getNote } from '../notes/note.service.js';
 import { getDocument } from '../documents/document.service.js';
 import { Summary, type ISummary } from './summary.model.js';
+import { FlashcardSet, type IFlashcardSet, type ICard } from './flashcardSet.model.js';
 
 export class EmptySourceContentError extends Error {
   constructor() {
@@ -180,5 +181,89 @@ export async function deleteSummary(ownerId: string, recordId: string): Promise<
     throw new AiToolRecordNotFoundError();
   }
   const doc = await Summary.findOneAndDelete({ _id: recordId, ownerId });
+  if (!doc) throw new AiToolRecordNotFoundError();
+}
+
+export interface FlashcardSetDTO {
+  id: string;
+  ownerId: string;
+  workspaceId: string;
+  sourceType: 'note' | 'document';
+  sourceId: string;
+  cards: ICard[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+function toFlashcardSetDTO(doc: IFlashcardSet & { _id: Types.ObjectId }): FlashcardSetDTO {
+  return {
+    id: doc._id.toString(),
+    ownerId: doc.ownerId,
+    workspaceId: doc.workspaceId,
+    sourceType: doc.sourceType,
+    sourceId: doc.sourceId,
+    cards: doc.cards,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}
+
+export async function generateFlashcards(
+  ownerId: string,
+  sourceType: 'note' | 'document',
+  sourceId: string,
+  deps: { aiServiceUrl: string; internalServiceSecret: string; fetchImpl?: typeof fetch },
+): Promise<{ cards: ICard[] }> {
+  const { workspaceId, content } = await resolveSourceForAiTools(
+    ownerId,
+    sourceType,
+    sourceId,
+    true,
+  );
+  return callAiTool(
+    'flashcards',
+    {
+      source_type: sourceType,
+      owner_id: ownerId,
+      workspace_id: workspaceId,
+      source_id: sourceId,
+      content,
+    },
+    deps,
+  ) as Promise<{ cards: ICard[] }>;
+}
+
+// requireContent is false here, deliberately: accept only re-verifies the
+// caller owns the source, not that it still has extractable content right
+// now (the source may have been edited blank since the flashcards were
+// generated) — see resolveSourceForAiTools's doc comment.
+export async function createFlashcardSet(
+  ownerId: string,
+  sourceType: 'note' | 'document',
+  sourceId: string,
+  cards: ICard[],
+): Promise<FlashcardSetDTO> {
+  const { workspaceId } = await resolveSourceForAiTools(ownerId, sourceType, sourceId, false);
+  const doc = await FlashcardSet.create({ ownerId, workspaceId, sourceType, sourceId, cards });
+  return toFlashcardSetDTO(doc);
+}
+
+export async function listFlashcardSets(
+  ownerId: string,
+  sourceType: 'note' | 'document',
+  sourceId: string,
+): Promise<FlashcardSetDTO[]> {
+  // Re-verifies the caller still owns the source before querying
+  // FlashcardSet — see listSummaries's identical comment.
+  await resolveSourceForAiTools(ownerId, sourceType, sourceId, false);
+  const docs = await FlashcardSet.find({ ownerId, sourceType, sourceId }).sort({ createdAt: -1 });
+  return docs.map(toFlashcardSetDTO);
+}
+
+export async function deleteFlashcardSet(ownerId: string, recordId: string): Promise<void> {
+  if (!Types.ObjectId.isValid(recordId)) {
+    throw new AiToolRecordNotFoundError();
+  }
+  const doc = await FlashcardSet.findOneAndDelete({ _id: recordId, ownerId });
   if (!doc) throw new AiToolRecordNotFoundError();
 }

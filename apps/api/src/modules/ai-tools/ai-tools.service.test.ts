@@ -7,6 +7,10 @@ import {
   createSummary,
   listSummaries,
   deleteSummary,
+  generateFlashcards,
+  createFlashcardSet,
+  listFlashcardSets,
+  deleteFlashcardSet,
   EmptySourceContentError,
   ChatServiceUnavailableError,
   AiToolRecordNotFoundError,
@@ -16,6 +20,7 @@ import { Document } from '../documents/document.model';
 import { NoteNotFoundError } from '../notes/note.service';
 import { DocumentNotFoundError } from '../documents/document.service';
 import { Summary } from './summary.model';
+import { FlashcardSet } from './flashcardSet.model';
 
 let mongod: MongoMemoryServer;
 
@@ -33,6 +38,7 @@ afterEach(async () => {
   await Note.deleteMany({});
   await Document.deleteMany({});
   await Summary.deleteMany({});
+  await FlashcardSet.deleteMany({});
 });
 
 test("resolveSourceForAiTools returns a note's plainText as content", async () => {
@@ -321,6 +327,145 @@ test("deleteSummary throws AiToolRecordNotFoundError for another user's record",
   const saved = await createSummary('u1', 'note', note._id.toString(), 'the summary');
 
   await expect(deleteSummary('other-user', saved.id)).rejects.toBeInstanceOf(
+    AiToolRecordNotFoundError,
+  );
+});
+
+test('generateFlashcards calls the AI service with the resolved source and returns its cards', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const fetchImpl = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(JSON.stringify({ cards: [{ front: 'Q', back: 'A' }] }), { status: 200 }),
+    );
+
+  const result = await generateFlashcards('u1', 'note', note._id.toString(), {
+    aiServiceUrl: 'http://ai',
+    internalServiceSecret: 's',
+    fetchImpl,
+  });
+
+  expect(result).toEqual({ cards: [{ front: 'Q', back: 'A' }] });
+  const body = JSON.parse(fetchImpl.mock.calls[0][1].body as string);
+  expect(body).toEqual({
+    source_type: 'note',
+    owner_id: 'u1',
+    workspace_id: 'ws1',
+    source_id: note._id.toString(),
+    content: 'hello',
+  });
+});
+
+test('generateFlashcards throws EmptySourceContentError for a blank note without calling the AI service', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: '',
+  });
+  const fetchImpl = vi.fn();
+
+  await expect(
+    generateFlashcards('u1', 'note', note._id.toString(), {
+      aiServiceUrl: 'http://ai',
+      internalServiceSecret: 's',
+      fetchImpl,
+    }),
+  ).rejects.toBeInstanceOf(EmptySourceContentError);
+  expect(fetchImpl).not.toHaveBeenCalled();
+});
+
+test('createFlashcardSet persists a flashcard set for a source the caller owns', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+
+  const saved = await createFlashcardSet('u1', 'note', note._id.toString(), [
+    { front: 'Q', back: 'A' },
+  ]);
+
+  expect(saved).toMatchObject({
+    sourceType: 'note',
+    sourceId: note._id.toString(),
+    cards: [{ front: 'Q', back: 'A' }],
+  });
+});
+
+test('createFlashcardSet throws NoteNotFoundError for a source the caller does not own', async () => {
+  const note = await Note.create({
+    ownerId: 'someone-else',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+
+  await expect(
+    createFlashcardSet('u1', 'note', note._id.toString(), [{ front: 'Q', back: 'A' }]),
+  ).rejects.toBeInstanceOf(NoteNotFoundError);
+});
+
+test("listFlashcardSets returns only the caller's flashcard sets for that source, newest first", async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const first = await createFlashcardSet('u1', 'note', note._id.toString(), [
+    { front: 'Q1', back: 'A1' },
+  ]);
+  const second = await createFlashcardSet('u1', 'note', note._id.toString(), [
+    { front: 'Q2', back: 'A2' },
+  ]);
+
+  const items = await listFlashcardSets('u1', 'note', note._id.toString());
+
+  expect(items.map((s) => s.id)).toEqual([second.id, first.id]);
+});
+
+test('deleteFlashcardSet removes a record the caller owns', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const saved = await createFlashcardSet('u1', 'note', note._id.toString(), [
+    { front: 'Q', back: 'A' },
+  ]);
+
+  await deleteFlashcardSet('u1', saved.id);
+
+  expect(await listFlashcardSets('u1', 'note', note._id.toString())).toEqual([]);
+});
+
+test("deleteFlashcardSet throws AiToolRecordNotFoundError for another user's record", async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const saved = await createFlashcardSet('u1', 'note', note._id.toString(), [
+    { front: 'Q', back: 'A' },
+  ]);
+
+  await expect(deleteFlashcardSet('other-user', saved.id)).rejects.toBeInstanceOf(
     AiToolRecordNotFoundError,
   );
 });

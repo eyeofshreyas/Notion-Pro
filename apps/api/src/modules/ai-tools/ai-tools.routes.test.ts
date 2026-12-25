@@ -12,6 +12,7 @@ import { Session } from '../auth/session.model.js';
 import { Workspace } from '../workspaces/workspace.model.js';
 import { Note } from '../notes/note.model.js';
 import { Summary } from './summary.model.js';
+import { FlashcardSet } from './flashcardSet.model.js';
 
 let mongod: MongoMemoryServer;
 let ipCounter = 0;
@@ -62,6 +63,7 @@ afterAll(async () => {
 
 afterEach(async () => {
   await Summary.deleteMany({});
+  await FlashcardSet.deleteMany({});
   await Note.deleteMany({});
   await Workspace.deleteMany({});
   await User.deleteMany({});
@@ -139,6 +141,70 @@ test('accept persists a summary, list returns it, and another user gets 404 on b
 
   const deleteRes = await request(app)
     .delete(`/api/v1/ai/summaries/${acceptRes.body.data.id}`)
+    .set('Authorization', `Bearer ${tokenB}`);
+  expect(deleteRes.status).toBe(404);
+});
+
+test('flashcard-sets generate returns 502 and persists nothing when the AI service is unreachable', async () => {
+  const app = buildApp();
+  const token = await registerAndLogin(app, 'a@example.com');
+  const wsRes = await request(app)
+    .post('/api/v1/workspaces')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ name: 'WS' });
+  const noteRes = await request(app)
+    .post('/api/v1/notes')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      workspaceId: wsRes.body.data.id,
+      title: 'N',
+      content: {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'hi' }] }],
+      },
+    });
+
+  const res = await request(app)
+    .post(`/api/v1/ai/notes/${noteRes.body.data.id}/flashcard-sets/generate`)
+    .set('Authorization', `Bearer ${token}`);
+
+  expect(res.status).toBe(502);
+  expect(res.body.error.code).toBe('AI_SERVICE_UNAVAILABLE');
+  expect(await FlashcardSet.countDocuments({})).toBe(0);
+});
+
+test('flashcard-sets accept persists a set, list returns it, and another user gets 404 on both', async () => {
+  const app = buildApp();
+  const tokenA = await registerAndLogin(app, 'a@example.com');
+  const tokenB = await registerAndLogin(app, 'b@example.com');
+  const wsRes = await request(app)
+    .post('/api/v1/workspaces')
+    .set('Authorization', `Bearer ${tokenA}`)
+    .send({ name: 'WS' });
+  const noteRes = await request(app)
+    .post('/api/v1/notes')
+    .set('Authorization', `Bearer ${tokenA}`)
+    .send({ workspaceId: wsRes.body.data.id, title: 'N' });
+  const noteId = noteRes.body.data.id;
+
+  const acceptRes = await request(app)
+    .post(`/api/v1/ai/notes/${noteId}/flashcard-sets`)
+    .set('Authorization', `Bearer ${tokenA}`)
+    .send({ cards: [{ front: 'Q', back: 'A' }] });
+  expect(acceptRes.status).toBe(201);
+
+  const listRes = await request(app)
+    .get(`/api/v1/ai/notes/${noteId}/flashcard-sets`)
+    .set('Authorization', `Bearer ${tokenA}`);
+  expect(listRes.body.data).toHaveLength(1);
+
+  const otherListRes = await request(app)
+    .get(`/api/v1/ai/notes/${noteId}/flashcard-sets`)
+    .set('Authorization', `Bearer ${tokenB}`);
+  expect(otherListRes.status).toBe(404);
+
+  const deleteRes = await request(app)
+    .delete(`/api/v1/ai/flashcard-sets/${acceptRes.body.data.id}`)
     .set('Authorization', `Bearer ${tokenB}`);
   expect(deleteRes.status).toBe(404);
 });
