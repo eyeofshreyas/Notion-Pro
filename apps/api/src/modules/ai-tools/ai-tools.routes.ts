@@ -19,6 +19,10 @@ import {
   createQuiz,
   listQuizzes,
   deleteQuiz,
+  generateConcepts,
+  createConceptList,
+  listConceptLists,
+  deleteConceptList,
   EmptySourceContentError,
   ChatServiceUnavailableError,
   AiToolRecordNotFoundError,
@@ -36,7 +40,17 @@ const acceptFlashcardSetSchema = z
 
 const acceptQuizSchema = z
   .object({
-    questions: z.array(z.object({ question: z.string().min(1), answer: z.string().min(1) }).strict()).min(1),
+    questions: z
+      .array(z.object({ question: z.string().min(1), answer: z.string().min(1) }).strict())
+      .min(1),
+  })
+  .strict();
+
+const acceptConceptListSchema = z
+  .object({
+    concepts: z
+      .array(z.object({ term: z.string().min(1), explanation: z.string().min(1) }).strict())
+      .min(1),
   })
   .strict();
 
@@ -286,6 +300,83 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
   router.delete('/quizzes/:recordId', async (req, res, next) => {
     try {
       await deleteQuiz(req.userId!, String(req.params.recordId));
+      ok(res, 200, { deleted: true });
+    } catch (err) {
+      handleServiceError(err, res, next);
+    }
+  });
+
+  router.post(
+    '/:sourceType/:sourceId/concept-lists/generate',
+    aiToolsRateLimiter,
+    async (req, res, next) => {
+      const sourceType = parseSourceType(String(req.params.sourceType));
+      if (!sourceType) {
+        fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
+        return;
+      }
+
+      try {
+        const result = await generateConcepts(
+          req.userId!,
+          sourceType,
+          String(req.params.sourceId),
+          {
+            aiServiceUrl: env.AI_SERVICE_URL,
+            internalServiceSecret: env.INTERNAL_SERVICE_SECRET,
+          },
+        );
+        ok(res, 200, result);
+      } catch (err) {
+        handleServiceError(err, res, next);
+      }
+    },
+  );
+
+  router.post('/:sourceType/:sourceId/concept-lists', async (req, res, next) => {
+    const sourceType = parseSourceType(String(req.params.sourceType));
+    if (!sourceType) {
+      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
+      return;
+    }
+
+    const parsed = acceptConceptListSchema.safeParse(req.body);
+    if (!parsed.success) {
+      fail(res, 400, 'Invalid concept list', 'VALIDATION_ERROR');
+      return;
+    }
+
+    try {
+      const conceptList = await createConceptList(
+        req.userId!,
+        sourceType,
+        String(req.params.sourceId),
+        parsed.data.concepts,
+      );
+      ok(res, 201, conceptList);
+    } catch (err) {
+      handleServiceError(err, res, next);
+    }
+  });
+
+  router.get('/:sourceType/:sourceId/concept-lists', async (req, res, next) => {
+    const sourceType = parseSourceType(String(req.params.sourceType));
+    if (!sourceType) {
+      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
+      return;
+    }
+
+    try {
+      const items = await listConceptLists(req.userId!, sourceType, String(req.params.sourceId));
+      ok(res, 200, items);
+    } catch (err) {
+      handleServiceError(err, res, next);
+    }
+  });
+
+  router.delete('/concept-lists/:recordId', async (req, res, next) => {
+    try {
+      await deleteConceptList(req.userId!, String(req.params.recordId));
       ok(res, 200, { deleted: true });
     } catch (err) {
       handleServiceError(err, res, next);

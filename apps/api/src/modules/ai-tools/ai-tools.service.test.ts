@@ -15,6 +15,10 @@ import {
   createQuiz,
   listQuizzes,
   deleteQuiz,
+  generateConcepts,
+  createConceptList,
+  listConceptLists,
+  deleteConceptList,
   EmptySourceContentError,
   ChatServiceUnavailableError,
   AiToolRecordNotFoundError,
@@ -26,6 +30,7 @@ import { DocumentNotFoundError } from '../documents/document.service';
 import { Summary } from './summary.model';
 import { FlashcardSet } from './flashcardSet.model';
 import { Quiz } from './quiz.model';
+import { ConceptList } from './conceptList.model';
 
 let mongod: MongoMemoryServer;
 
@@ -45,6 +50,7 @@ afterEach(async () => {
   await Summary.deleteMany({});
   await FlashcardSet.deleteMany({});
   await Quiz.deleteMany({});
+  await ConceptList.deleteMany({});
 });
 
 test("resolveSourceForAiTools returns a note's plainText as content", async () => {
@@ -611,6 +617,145 @@ test("deleteQuiz throws AiToolRecordNotFoundError for another user's record", as
   ]);
 
   await expect(deleteQuiz('other-user', saved.id)).rejects.toBeInstanceOf(
+    AiToolRecordNotFoundError,
+  );
+});
+
+test('generateConcepts calls the AI service with the resolved source and returns its concepts', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const fetchImpl = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(JSON.stringify({ concepts: [{ term: 'T', explanation: 'E' }] }), { status: 200 }),
+    );
+
+  const result = await generateConcepts('u1', 'note', note._id.toString(), {
+    aiServiceUrl: 'http://ai',
+    internalServiceSecret: 's',
+    fetchImpl,
+  });
+
+  expect(result).toEqual({ concepts: [{ term: 'T', explanation: 'E' }] });
+  const body = JSON.parse(fetchImpl.mock.calls[0][1].body as string);
+  expect(body).toEqual({
+    source_type: 'note',
+    owner_id: 'u1',
+    workspace_id: 'ws1',
+    source_id: note._id.toString(),
+    content: 'hello',
+  });
+});
+
+test('generateConcepts throws EmptySourceContentError for a blank note without calling the AI service', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: '',
+  });
+  const fetchImpl = vi.fn();
+
+  await expect(
+    generateConcepts('u1', 'note', note._id.toString(), {
+      aiServiceUrl: 'http://ai',
+      internalServiceSecret: 's',
+      fetchImpl,
+    }),
+  ).rejects.toBeInstanceOf(EmptySourceContentError);
+  expect(fetchImpl).not.toHaveBeenCalled();
+});
+
+test('createConceptList persists a concept list for a source the caller owns', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+
+  const saved = await createConceptList('u1', 'note', note._id.toString(), [
+    { term: 'T', explanation: 'E' },
+  ]);
+
+  expect(saved).toMatchObject({
+    sourceType: 'note',
+    sourceId: note._id.toString(),
+    concepts: [{ term: 'T', explanation: 'E' }],
+  });
+});
+
+test('createConceptList throws NoteNotFoundError for a source the caller does not own', async () => {
+  const note = await Note.create({
+    ownerId: 'someone-else',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+
+  await expect(
+    createConceptList('u1', 'note', note._id.toString(), [{ term: 'T', explanation: 'E' }]),
+  ).rejects.toBeInstanceOf(NoteNotFoundError);
+});
+
+test("listConceptLists returns only the caller's concept lists for that source, newest first", async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const first = await createConceptList('u1', 'note', note._id.toString(), [
+    { term: 'T1', explanation: 'E1' },
+  ]);
+  const second = await createConceptList('u1', 'note', note._id.toString(), [
+    { term: 'T2', explanation: 'E2' },
+  ]);
+
+  const items = await listConceptLists('u1', 'note', note._id.toString());
+
+  expect(items.map((s) => s.id)).toEqual([second.id, first.id]);
+});
+
+test('deleteConceptList removes a record the caller owns', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const saved = await createConceptList('u1', 'note', note._id.toString(), [
+    { term: 'T', explanation: 'E' },
+  ]);
+
+  await deleteConceptList('u1', saved.id);
+
+  expect(await listConceptLists('u1', 'note', note._id.toString())).toEqual([]);
+});
+
+test("deleteConceptList throws AiToolRecordNotFoundError for another user's record", async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const saved = await createConceptList('u1', 'note', note._id.toString(), [
+    { term: 'T', explanation: 'E' },
+  ]);
+
+  await expect(deleteConceptList('other-user', saved.id)).rejects.toBeInstanceOf(
     AiToolRecordNotFoundError,
   );
 });

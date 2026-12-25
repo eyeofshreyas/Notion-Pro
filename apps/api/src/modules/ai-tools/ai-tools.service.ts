@@ -4,6 +4,7 @@ import { getDocument } from '../documents/document.service.js';
 import { Summary, type ISummary } from './summary.model.js';
 import { FlashcardSet, type IFlashcardSet, type ICard } from './flashcardSet.model.js';
 import { Quiz, type IQuiz, type IQuestion } from './quiz.model.js';
+import { ConceptList, type IConceptList, type IConcept } from './conceptList.model.js';
 
 export class EmptySourceContentError extends Error {
   constructor() {
@@ -353,5 +354,83 @@ export async function deleteQuiz(ownerId: string, recordId: string): Promise<voi
     throw new AiToolRecordNotFoundError();
   }
   const doc = await Quiz.findOneAndDelete({ _id: recordId, ownerId });
+  if (!doc) throw new AiToolRecordNotFoundError();
+}
+
+export interface ConceptListDTO {
+  id: string;
+  ownerId: string;
+  workspaceId: string;
+  sourceType: 'note' | 'document';
+  sourceId: string;
+  concepts: IConcept[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+function toConceptListDTO(doc: IConceptList & { _id: Types.ObjectId }): ConceptListDTO {
+  return {
+    id: doc._id.toString(),
+    ownerId: doc.ownerId,
+    workspaceId: doc.workspaceId,
+    sourceType: doc.sourceType,
+    sourceId: doc.sourceId,
+    concepts: doc.concepts,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}
+
+export async function generateConcepts(
+  ownerId: string,
+  sourceType: 'note' | 'document',
+  sourceId: string,
+  deps: { aiServiceUrl: string; internalServiceSecret: string; fetchImpl?: typeof fetch },
+): Promise<{ concepts: IConcept[] }> {
+  const { workspaceId, content } = await resolveSourceForAiTools(
+    ownerId,
+    sourceType,
+    sourceId,
+    true,
+  );
+  return callAiTool(
+    'concepts',
+    {
+      source_type: sourceType,
+      owner_id: ownerId,
+      workspace_id: workspaceId,
+      source_id: sourceId,
+      content,
+    },
+    deps,
+  ) as Promise<{ concepts: IConcept[] }>;
+}
+
+export async function createConceptList(
+  ownerId: string,
+  sourceType: 'note' | 'document',
+  sourceId: string,
+  concepts: IConcept[],
+): Promise<ConceptListDTO> {
+  const { workspaceId } = await resolveSourceForAiTools(ownerId, sourceType, sourceId, false);
+  const doc = await ConceptList.create({ ownerId, workspaceId, sourceType, sourceId, concepts });
+  return toConceptListDTO(doc);
+}
+
+export async function listConceptLists(
+  ownerId: string,
+  sourceType: 'note' | 'document',
+  sourceId: string,
+): Promise<ConceptListDTO[]> {
+  await resolveSourceForAiTools(ownerId, sourceType, sourceId, false);
+  const docs = await ConceptList.find({ ownerId, sourceType, sourceId }).sort({ createdAt: -1 });
+  return docs.map(toConceptListDTO);
+}
+
+export async function deleteConceptList(ownerId: string, recordId: string): Promise<void> {
+  if (!Types.ObjectId.isValid(recordId)) {
+    throw new AiToolRecordNotFoundError();
+  }
+  const doc = await ConceptList.findOneAndDelete({ _id: recordId, ownerId });
   if (!doc) throw new AiToolRecordNotFoundError();
 }
