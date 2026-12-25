@@ -177,3 +177,95 @@ test('a trashed note is excluded from keyword results; an archived note is inclu
 
   expect(results.map((r) => r.title)).toEqual(['Scaling Archived']);
 });
+
+// Regression test for review finding #1: the AI service returns chunk-level
+// hits ordered best-score-first, so a multi-chunk source must keep the first
+// (highest-scoring) hit, not whichever hit happens to overwrite the map last.
+test('a multi-chunk semantic hit keeps the highest-scoring chunk, not the last one received', async () => {
+  deps.fetchImpl.mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        results: [
+          {
+            source_type: 'document',
+            source_id: 'd1',
+            chunk_id: 'd1:0',
+            title: 'Doc',
+            page_number: 1,
+            content: 'best chunk',
+            score: 0.9,
+          },
+          {
+            source_type: 'document',
+            source_id: 'd1',
+            chunk_id: 'd1:1',
+            title: 'Doc',
+            page_number: 2,
+            content: 'worse chunk',
+            score: 0.4,
+          },
+        ],
+      }),
+      { status: 200 },
+    ),
+  );
+
+  const results = await search('u1', { workspaceId: ws.id, query: 'anything', limit: 20 }, deps);
+
+  expect(results).toEqual([
+    expect.objectContaining({
+      sourceId: 'd1',
+      score: 0.9,
+      excerpt: expect.stringContaining('best chunk'),
+    }),
+  ]);
+});
+
+// Review finding #2: sourceType is supposed to mean "only that type", not
+// "also search the other type's keyword index" — a note must never leak into
+// a sourceType: 'document' search's results, even when it matches the query.
+test('sourceType "document" excludes note keyword hits even when the note matches', async () => {
+  await Note.create({
+    ownerId: 'u1',
+    workspaceId: ws.id,
+    title: 'Horizontal Scaling',
+    content: {},
+    plainText: 'about scaling',
+    status: 'active',
+  });
+  deps.fetchImpl.mockResolvedValue(new Response(JSON.stringify({ results: [] }), { status: 200 }));
+
+  const results = await search(
+    'u1',
+    { workspaceId: ws.id, query: 'Horizontal', sourceType: 'document', limit: 20 },
+    deps,
+  );
+
+  expect(results).toEqual([]);
+});
+
+// Review finding #3: a down/unreachable AI service must degrade search to
+// keyword-only results, not lose or corrupt the Mongo results — and the
+// console.error it logs should be asserted, not left as unasserted stderr
+// noise during the test run.
+test('a rejected AI-service call degrades to keyword-only results instead of failing the search', async () => {
+  await Note.create({
+    ownerId: 'u1',
+    workspaceId: ws.id,
+    title: 'Horizontal Scaling',
+    content: {},
+    plainText: 'about scaling',
+    status: 'active',
+  });
+  deps.fetchImpl.mockRejectedValue(new Error('boom'));
+  const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  const results = await search('u1', { workspaceId: ws.id, query: 'Horizontal', limit: 20 }, deps);
+
+  expect(results).toEqual([
+    expect.objectContaining({ sourceType: 'note', matchType: 'keyword', score: null }),
+  ]);
+  expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+
+  consoleErrorSpy.mockRestore();
+});

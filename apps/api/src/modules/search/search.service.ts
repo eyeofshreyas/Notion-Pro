@@ -78,18 +78,25 @@ export async function search(
   const workspace = await getWorkspace(ownerId, input.workspaceId);
   const fetchImpl = deps.fetchImpl ?? fetch;
 
+  // A sourceType filter means "only that type", not "also search the other
+  // type's keyword index" — skip the Mongo query for the excluded type
+  // entirely rather than fetching extra rows just to filter them out below.
   const [noteHits, documentHits, semanticHits] = await Promise.all([
-    Note.find({
-      ownerId,
-      workspaceId: workspace.id,
-      status: { $in: ['active', 'archived'] },
-      $text: { $search: input.query },
-    }).limit(input.limit),
-    Document.find({
-      ownerId,
-      workspaceId: workspace.id,
-      $text: { $search: input.query },
-    }).limit(input.limit),
+    input.sourceType === 'document'
+      ? Promise.resolve([])
+      : Note.find({
+          ownerId,
+          workspaceId: workspace.id,
+          status: { $in: ['active', 'archived'] },
+          $text: { $search: input.query },
+        }).limit(input.limit),
+    input.sourceType === 'note'
+      ? Promise.resolve([])
+      : Document.find({
+          ownerId,
+          workspaceId: workspace.id,
+          $text: { $search: input.query },
+        }).limit(input.limit),
     fetchSemanticHits(ownerId, workspace.id, input, { ...deps, fetchImpl }),
   ]);
 
@@ -99,7 +106,13 @@ export async function search(
   const merged = new Map<string, SearchResultDTO>();
 
   for (const hit of semanticHits) {
-    merged.set(`${hit.source_type}:${hit.source_id}`, {
+    const key = `${hit.source_type}:${hit.source_id}`;
+    // The AI service returns chunk-level hits ordered best-score-first — a
+    // source with several matching chunks produces several hits sharing this
+    // key, and only the first (highest-scoring) one should win. A later,
+    // lower-scoring chunk must never overwrite it.
+    if (merged.has(key)) continue;
+    merged.set(key, {
       sourceType: hit.source_type,
       sourceId: hit.source_id,
       title: hit.title,
