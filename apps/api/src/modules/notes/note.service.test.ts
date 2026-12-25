@@ -281,12 +281,13 @@ test('creating a note with non-blank content enqueues note ingestion', async () 
 
 test('creating a note with blank content does not enqueue ingestion', async () => {
   const ws = await createWorkspace('user-A', { name: 'WS' });
-  const note = await createNote('user-A', {
+  await createNote('user-A', {
     workspaceId: ws.id,
     content: { type: 'doc', content: [] },
   });
   expect(enqueueNoteIngest).not.toHaveBeenCalled();
-  expect(deleteSourceVectors).toHaveBeenCalledWith(note.id);
+  // A brand-new note has no prior vectors — nothing to delete either.
+  expect(deleteSourceVectors).not.toHaveBeenCalled();
 });
 
 test("updating a note's content enqueues ingestion", async () => {

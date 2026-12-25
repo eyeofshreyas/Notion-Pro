@@ -161,7 +161,14 @@ export async function createNote(
     contentVersion: 1,
   });
 
-  await indexAfterSave(doc._id.toString(), doc.plainText);
+  // A brand-new note has no prior vectors to delete — unlike indexAfterSave
+  // (used by updateNote/restoreNote, where a clear-to-blank must deindex
+  // genuinely existing vectors), blank content here means no call at all.
+  if (doc.plainText.trim().length > 0) {
+    await enqueueNoteIngest(doc._id.toString()).catch((err) =>
+      logIndexError(doc._id.toString(), err),
+    );
+  }
 
   return toDTO(doc);
 }
