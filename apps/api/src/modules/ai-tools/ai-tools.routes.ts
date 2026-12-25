@@ -15,6 +15,10 @@ import {
   createFlashcardSet,
   listFlashcardSets,
   deleteFlashcardSet,
+  generateQuiz,
+  createQuiz,
+  listQuizzes,
+  deleteQuiz,
   EmptySourceContentError,
   ChatServiceUnavailableError,
   AiToolRecordNotFoundError,
@@ -27,6 +31,12 @@ const acceptSummarySchema = z.object({ content: z.string().min(1) }).strict();
 const acceptFlashcardSetSchema = z
   .object({
     cards: z.array(z.object({ front: z.string().min(1), back: z.string().min(1) }).strict()).min(1),
+  })
+  .strict();
+
+const acceptQuizSchema = z
+  .object({
+    questions: z.array(z.object({ question: z.string().min(1), answer: z.string().min(1) }).strict()).min(1),
   })
   .strict();
 
@@ -204,6 +214,78 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
   router.delete('/flashcard-sets/:recordId', async (req, res, next) => {
     try {
       await deleteFlashcardSet(req.userId!, String(req.params.recordId));
+      ok(res, 200, { deleted: true });
+    } catch (err) {
+      handleServiceError(err, res, next);
+    }
+  });
+
+  router.post(
+    '/:sourceType/:sourceId/quizzes/generate',
+    aiToolsRateLimiter,
+    async (req, res, next) => {
+      const sourceType = parseSourceType(String(req.params.sourceType));
+      if (!sourceType) {
+        fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
+        return;
+      }
+
+      try {
+        const result = await generateQuiz(req.userId!, sourceType, String(req.params.sourceId), {
+          aiServiceUrl: env.AI_SERVICE_URL,
+          internalServiceSecret: env.INTERNAL_SERVICE_SECRET,
+        });
+        ok(res, 200, result);
+      } catch (err) {
+        handleServiceError(err, res, next);
+      }
+    },
+  );
+
+  router.post('/:sourceType/:sourceId/quizzes', async (req, res, next) => {
+    const sourceType = parseSourceType(String(req.params.sourceType));
+    if (!sourceType) {
+      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
+      return;
+    }
+
+    const parsed = acceptQuizSchema.safeParse(req.body);
+    if (!parsed.success) {
+      fail(res, 400, 'Invalid quiz', 'VALIDATION_ERROR');
+      return;
+    }
+
+    try {
+      const quiz = await createQuiz(
+        req.userId!,
+        sourceType,
+        String(req.params.sourceId),
+        parsed.data.questions,
+      );
+      ok(res, 201, quiz);
+    } catch (err) {
+      handleServiceError(err, res, next);
+    }
+  });
+
+  router.get('/:sourceType/:sourceId/quizzes', async (req, res, next) => {
+    const sourceType = parseSourceType(String(req.params.sourceType));
+    if (!sourceType) {
+      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
+      return;
+    }
+
+    try {
+      const items = await listQuizzes(req.userId!, sourceType, String(req.params.sourceId));
+      ok(res, 200, items);
+    } catch (err) {
+      handleServiceError(err, res, next);
+    }
+  });
+
+  router.delete('/quizzes/:recordId', async (req, res, next) => {
+    try {
+      await deleteQuiz(req.userId!, String(req.params.recordId));
       ok(res, 200, { deleted: true });
     } catch (err) {
       handleServiceError(err, res, next);

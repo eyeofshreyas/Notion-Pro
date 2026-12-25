@@ -3,6 +3,7 @@ import { getNote } from '../notes/note.service.js';
 import { getDocument } from '../documents/document.service.js';
 import { Summary, type ISummary } from './summary.model.js';
 import { FlashcardSet, type IFlashcardSet, type ICard } from './flashcardSet.model.js';
+import { Quiz, type IQuiz, type IQuestion } from './quiz.model.js';
 
 export class EmptySourceContentError extends Error {
   constructor() {
@@ -265,5 +266,92 @@ export async function deleteFlashcardSet(ownerId: string, recordId: string): Pro
     throw new AiToolRecordNotFoundError();
   }
   const doc = await FlashcardSet.findOneAndDelete({ _id: recordId, ownerId });
+  if (!doc) throw new AiToolRecordNotFoundError();
+}
+
+export interface QuizDTO {
+  id: string;
+  ownerId: string;
+  workspaceId: string;
+  sourceType: 'note' | 'document';
+  sourceId: string;
+  questions: IQuestion[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+function toQuizDTO(doc: IQuiz & { _id: Types.ObjectId }): QuizDTO {
+  return {
+    id: doc._id.toString(),
+    ownerId: doc.ownerId,
+    workspaceId: doc.workspaceId,
+    sourceType: doc.sourceType,
+    sourceId: doc.sourceId,
+    questions: doc.questions,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}
+
+export async function generateQuiz(
+  ownerId: string,
+  sourceType: 'note' | 'document',
+  sourceId: string,
+  deps: { aiServiceUrl: string; internalServiceSecret: string; fetchImpl?: typeof fetch },
+): Promise<{ questions: IQuestion[] }> {
+  const { workspaceId, content } = await resolveSourceForAiTools(
+    ownerId,
+    sourceType,
+    sourceId,
+    true,
+  );
+  return callAiTool(
+    'quiz',
+    {
+      source_type: sourceType,
+      owner_id: ownerId,
+      workspace_id: workspaceId,
+      source_id: sourceId,
+      content,
+    },
+    deps,
+  ) as Promise<{ questions: IQuestion[] }>;
+}
+
+// requireContent is false here, deliberately: accept only re-verifies the
+// caller owns the source, not that it still has extractable content right
+// now (the source may have been edited blank since the quiz was
+// generated) — see resolveSourceForAiTools's doc comment.
+export async function createQuiz(
+  ownerId: string,
+  sourceType: 'note' | 'document',
+  sourceId: string,
+  questions: IQuestion[],
+): Promise<QuizDTO> {
+  const { workspaceId } = await resolveSourceForAiTools(ownerId, sourceType, sourceId, false);
+  const doc = await Quiz.create({ ownerId, workspaceId, sourceType, sourceId, questions });
+  return toQuizDTO(doc);
+}
+
+export async function listQuizzes(
+  ownerId: string,
+  sourceType: 'note' | 'document',
+  sourceId: string,
+): Promise<QuizDTO[]> {
+  // Re-verifies the caller still owns the source before querying Quiz —
+  // Quiz.find({ ownerId, ... }) alone can't distinguish "no records yet"
+  // from "not your source", and would otherwise 200 with [] for someone
+  // else's sourceId instead of surfacing a 404 via NoteNotFoundError/
+  // DocumentNotFoundError.
+  await resolveSourceForAiTools(ownerId, sourceType, sourceId, false);
+  const docs = await Quiz.find({ ownerId, sourceType, sourceId }).sort({ createdAt: -1 });
+  return docs.map(toQuizDTO);
+}
+
+export async function deleteQuiz(ownerId: string, recordId: string): Promise<void> {
+  if (!Types.ObjectId.isValid(recordId)) {
+    throw new AiToolRecordNotFoundError();
+  }
+  const doc = await Quiz.findOneAndDelete({ _id: recordId, ownerId });
   if (!doc) throw new AiToolRecordNotFoundError();
 }

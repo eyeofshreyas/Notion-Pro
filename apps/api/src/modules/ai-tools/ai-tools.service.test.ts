@@ -11,6 +11,10 @@ import {
   createFlashcardSet,
   listFlashcardSets,
   deleteFlashcardSet,
+  generateQuiz,
+  createQuiz,
+  listQuizzes,
+  deleteQuiz,
   EmptySourceContentError,
   ChatServiceUnavailableError,
   AiToolRecordNotFoundError,
@@ -21,6 +25,7 @@ import { NoteNotFoundError } from '../notes/note.service';
 import { DocumentNotFoundError } from '../documents/document.service';
 import { Summary } from './summary.model';
 import { FlashcardSet } from './flashcardSet.model';
+import { Quiz } from './quiz.model';
 
 let mongod: MongoMemoryServer;
 
@@ -39,6 +44,7 @@ afterEach(async () => {
   await Document.deleteMany({});
   await Summary.deleteMany({});
   await FlashcardSet.deleteMany({});
+  await Quiz.deleteMany({});
 });
 
 test("resolveSourceForAiTools returns a note's plainText as content", async () => {
@@ -466,6 +472,145 @@ test("deleteFlashcardSet throws AiToolRecordNotFoundError for another user's rec
   ]);
 
   await expect(deleteFlashcardSet('other-user', saved.id)).rejects.toBeInstanceOf(
+    AiToolRecordNotFoundError,
+  );
+});
+
+test('generateQuiz calls the AI service with the resolved source and returns its questions', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const fetchImpl = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(JSON.stringify({ questions: [{ question: 'Q', answer: 'A' }] }), { status: 200 }),
+    );
+
+  const result = await generateQuiz('u1', 'note', note._id.toString(), {
+    aiServiceUrl: 'http://ai',
+    internalServiceSecret: 's',
+    fetchImpl,
+  });
+
+  expect(result).toEqual({ questions: [{ question: 'Q', answer: 'A' }] });
+  const body = JSON.parse(fetchImpl.mock.calls[0][1].body as string);
+  expect(body).toEqual({
+    source_type: 'note',
+    owner_id: 'u1',
+    workspace_id: 'ws1',
+    source_id: note._id.toString(),
+    content: 'hello',
+  });
+});
+
+test('generateQuiz throws EmptySourceContentError for a blank note without calling the AI service', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: '',
+  });
+  const fetchImpl = vi.fn();
+
+  await expect(
+    generateQuiz('u1', 'note', note._id.toString(), {
+      aiServiceUrl: 'http://ai',
+      internalServiceSecret: 's',
+      fetchImpl,
+    }),
+  ).rejects.toBeInstanceOf(EmptySourceContentError);
+  expect(fetchImpl).not.toHaveBeenCalled();
+});
+
+test('createQuiz persists a quiz for a source the caller owns', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+
+  const saved = await createQuiz('u1', 'note', note._id.toString(), [
+    { question: 'Q', answer: 'A' },
+  ]);
+
+  expect(saved).toMatchObject({
+    sourceType: 'note',
+    sourceId: note._id.toString(),
+    questions: [{ question: 'Q', answer: 'A' }],
+  });
+});
+
+test('createQuiz throws NoteNotFoundError for a source the caller does not own', async () => {
+  const note = await Note.create({
+    ownerId: 'someone-else',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+
+  await expect(
+    createQuiz('u1', 'note', note._id.toString(), [{ question: 'Q', answer: 'A' }]),
+  ).rejects.toBeInstanceOf(NoteNotFoundError);
+});
+
+test("listQuizzes returns only the caller's quizzes for that source, newest first", async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const first = await createQuiz('u1', 'note', note._id.toString(), [
+    { question: 'Q1', answer: 'A1' },
+  ]);
+  const second = await createQuiz('u1', 'note', note._id.toString(), [
+    { question: 'Q2', answer: 'A2' },
+  ]);
+
+  const items = await listQuizzes('u1', 'note', note._id.toString());
+
+  expect(items.map((s) => s.id)).toEqual([second.id, first.id]);
+});
+
+test('deleteQuiz removes a record the caller owns', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const saved = await createQuiz('u1', 'note', note._id.toString(), [
+    { question: 'Q', answer: 'A' },
+  ]);
+
+  await deleteQuiz('u1', saved.id);
+
+  expect(await listQuizzes('u1', 'note', note._id.toString())).toEqual([]);
+});
+
+test("deleteQuiz throws AiToolRecordNotFoundError for another user's record", async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const saved = await createQuiz('u1', 'note', note._id.toString(), [
+    { question: 'Q', answer: 'A' },
+  ]);
+
+  await expect(deleteQuiz('other-user', saved.id)).rejects.toBeInstanceOf(
     AiToolRecordNotFoundError,
   );
 });
