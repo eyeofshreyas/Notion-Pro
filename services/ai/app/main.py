@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import documents, health, notes, search
+from app.api import chat, documents, health, notes, search
 from app.core.config import get_settings
 
 
@@ -17,3 +17,4 @@ app.include_router(health.router)
 app.include_router(documents.router)
 app.include_router(notes.router)
 app.include_router(search.router)
+app.include_router(chat.router)
