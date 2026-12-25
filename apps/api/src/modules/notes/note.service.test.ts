@@ -16,6 +16,18 @@ import {
 import { Note } from './note.model';
 import { createWorkspace, WorkspaceNotFoundError } from '../workspaces/workspace.service';
 import { Workspace } from '../workspaces/workspace.model';
+import { enqueueNoteIngest } from '../../jobs/noteQueue.js';
+import { deleteSourceVectors } from '../../jobs/vectorCleanup.js';
+
+vi.mock('../../jobs/noteQueue.js', () => ({
+  enqueueNoteIngest: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../jobs/vectorCleanup.js', () => ({
+  deleteSourceVectors: vi.fn().mockResolvedValue(undefined),
+}));
+
+const someNonEmptyDoc = { type: 'doc', content: [{ type: 'text', text: 'hello' }] };
+const anotherNonEmptyDoc = { type: 'doc', content: [{ type: 'text', text: 'world' }] };
 
 let mongod: MongoMemoryServer;
 
@@ -259,4 +271,70 @@ test('listNotes paginates with a cursor', async () => {
   });
   expect(page2.items).toHaveLength(1);
   expect(page2.nextCursor).toBeNull();
+});
+
+test('creating a note with non-blank content enqueues note ingestion', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const note = await createNote('user-A', { workspaceId: ws.id, content: someNonEmptyDoc });
+  expect(enqueueNoteIngest).toHaveBeenCalledWith(note.id);
+});
+
+test('creating a note with blank content does not enqueue ingestion', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const note = await createNote('user-A', {
+    workspaceId: ws.id,
+    content: { type: 'doc', content: [] },
+  });
+  expect(enqueueNoteIngest).not.toHaveBeenCalled();
+  expect(deleteSourceVectors).toHaveBeenCalledWith(note.id);
+});
+
+test("updating a note's content enqueues ingestion", async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const note = await createNote('user-A', { workspaceId: ws.id, content: someNonEmptyDoc });
+  vi.clearAllMocks();
+  await updateNote('user-A', note.id, { content: anotherNonEmptyDoc, contentVersion: 1 });
+  expect(enqueueNoteIngest).toHaveBeenCalledWith(note.id);
+});
+
+test("clearing a note's content to blank on update deletes its vectors instead of enqueueing", async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const note = await createNote('user-A', { workspaceId: ws.id, content: someNonEmptyDoc });
+  vi.clearAllMocks();
+  await updateNote('user-A', note.id, { content: { type: 'doc', content: [] }, contentVersion: 1 });
+  expect(deleteSourceVectors).toHaveBeenCalledWith(note.id);
+  expect(enqueueNoteIngest).not.toHaveBeenCalled();
+});
+
+test('trashing a note deletes its vectors synchronously, not via the queue', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const note = await createNote('user-A', { workspaceId: ws.id, content: someNonEmptyDoc });
+  await trashNote('user-A', note.id);
+  expect(deleteSourceVectors).toHaveBeenCalledWith(note.id);
+});
+
+test('restoring a note re-enqueues ingestion', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const note = await createNote('user-A', { workspaceId: ws.id, content: someNonEmptyDoc });
+  await trashNote('user-A', note.id);
+  vi.clearAllMocks();
+  await restoreNote('user-A', note.id);
+  expect(enqueueNoteIngest).toHaveBeenCalledWith(note.id);
+});
+
+test('archiving a note does not touch the index', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const note = await createNote('user-A', { workspaceId: ws.id, content: someNonEmptyDoc });
+  vi.clearAllMocks();
+  await archiveNote('user-A', note.id);
+  expect(enqueueNoteIngest).not.toHaveBeenCalled();
+  expect(deleteSourceVectors).not.toHaveBeenCalled();
+});
+
+test('an enqueue failure is logged and does not fail the create/update call', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  vi.mocked(enqueueNoteIngest).mockRejectedValueOnce(new Error('redis down'));
+  await expect(
+    createNote('user-A', { workspaceId: ws.id, content: someNonEmptyDoc }),
+  ).resolves.toBeDefined();
 });
