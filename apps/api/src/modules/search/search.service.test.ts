@@ -269,3 +269,75 @@ test('a rejected AI-service call degrades to keyword-only results instead of fai
 
   consoleErrorSpy.mockRestore();
 });
+
+test("passes a request timeout to the AI service's fetch call", async () => {
+  deps.fetchImpl.mockResolvedValue(new Response(JSON.stringify({ results: [] }), { status: 200 }));
+  await search('u1', { workspaceId: ws.id, query: 'q', limit: 20 }, deps);
+  const [, opts] = deps.fetchImpl.mock.calls[0];
+  expect(opts.signal).toBeInstanceOf(AbortSignal);
+});
+
+// Finding #1: an oversized semantic result set must not be able to evict
+// every keyword-only result before truncation to `limit` — a workspace big
+// enough to fill the page with semantic hits alone is exactly the case the
+// plan's keyword-search deliverable exists for.
+test('an oversized semantic result set does not evict a keyword-only hit', async () => {
+  const limit = 5;
+  await Note.create({
+    ownerId: 'u1',
+    workspaceId: ws.id,
+    title: 'Horizontal Scaling Keyword Only',
+    content: {},
+    plainText: 'something about scaling systems, found only by keyword',
+    status: 'active',
+  });
+  // `limit` semantic hits on their own would fill the entire page under the
+  // old "scored always first, then slice" logic.
+  const semanticHits = Array.from({ length: limit }, (_, i) => ({
+    source_type: 'document' as const,
+    source_id: `doc-${i}`,
+    chunk_id: `doc-${i}:0`,
+    title: `Unrelated Doc ${i}`,
+    page_number: null,
+    content: `unrelated content ${i}`,
+    score: 0.9 - i * 0.01,
+  }));
+  deps.fetchImpl.mockResolvedValue(
+    new Response(JSON.stringify({ results: semanticHits }), { status: 200 }),
+  );
+
+  const results = await search('u1', { workspaceId: ws.id, query: 'Horizontal', limit }, deps);
+
+  expect(results).toHaveLength(limit);
+  expect(results.some((r) => r.matchType === 'keyword')).toBe(true);
+});
+
+// Finding #5: a transient Mongo-side error on one keyword leg (e.g. the
+// $text index not finished building yet) must degrade that leg to no hits,
+// same as the semantic leg already does, instead of failing the request.
+test('a rejected Note.find keyword query degrades to the other legs instead of throwing', async () => {
+  await Document.create({
+    ownerId: 'u1',
+    workspaceId: ws.id,
+    title: 'Horizontal Scaling Doc',
+    originalFileName: 'a.txt',
+    mimeType: 'text/plain',
+    sizeBytes: 10,
+    storageKey: 'k1',
+  });
+  deps.fetchImpl.mockResolvedValue(new Response(JSON.stringify({ results: [] }), { status: 200 }));
+  const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const findSpy = vi.spyOn(Note, 'find').mockReturnValue({
+    limit: () => Promise.reject(new Error('text index required for $text query')),
+  } as unknown as ReturnType<typeof Note.find>);
+
+  const results = await search('u1', { workspaceId: ws.id, query: 'Horizontal', limit: 20 }, deps);
+
+  expect(results).toEqual([
+    expect.objectContaining({ sourceType: 'document', matchType: 'keyword' }),
+  ]);
+  expect(consoleErrorSpy).toHaveBeenCalled();
+
+  findSpy.mockRestore();
+  consoleErrorSpy.mockRestore();
+});

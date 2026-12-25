@@ -86,10 +86,31 @@ def test_ingest_maps_a_deterministic_4xx_from_embed_texts_to_422(mocker):
     assert response.status_code == 422
 
 
-def test_delete_vectors_endpoint_is_idempotent():
+def test_delete_vectors_endpoint_returns_200_when_delete_source_vectors_succeeds():
+    # Covers both a normal delete and the "collection doesn't exist yet"
+    # no-op case: delete_source_vectors already treats Qdrant's 404 as a
+    # successful no-op and returns normally, so the endpoint can't tell the
+    # two apart - and doesn't need to.
     response = client.delete(
         "/internal/notes/n1/vectors",
         headers={"X-Internal-Secret": settings.internal_service_secret},
     )
     assert response.status_code == 200
     assert response.json() == {"deleted": True}
+
+
+def test_delete_vectors_endpoint_propagates_a_genuine_qdrant_failure(mocker):
+    # A real failure (Qdrant down, 5xx, etc.) must not be swallowed into a
+    # false "deleted": true - it has to reach the Node caller as an error so
+    # the trashed note's vectors get retried instead of staying live forever.
+    mocker.patch(
+        "app.api.notes.delete_source_vectors",
+        side_effect=httpx2.HTTPStatusError(
+            "qdrant down", request=None, response=httpx2.Response(500)
+        ),
+    )
+    with pytest.raises(httpx2.HTTPStatusError):
+        client.delete(
+            "/internal/notes/n1/vectors",
+            headers={"X-Internal-Secret": settings.internal_service_secret},
+        )

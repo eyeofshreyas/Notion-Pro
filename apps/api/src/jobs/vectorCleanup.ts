@@ -12,6 +12,10 @@ export async function deleteSourceVectors(sourceId: string): Promise<void> {
   const res = await fetch(`${aiServiceUrl}/internal/notes/${sourceId}/vectors`, {
     method: 'DELETE',
     headers: { 'X-Internal-Secret': internalServiceSecret },
+    // Defensive timeout, not a tuned SLA - this call is awaited inline in
+    // the note-trash request path, and without it a hung (not down) AI
+    // service would stall that request indefinitely.
+    signal: AbortSignal.timeout(5000),
   });
   if (!res.ok) {
     throw new Error(`AI service returned ${res.status} deleting vectors`);

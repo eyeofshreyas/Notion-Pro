@@ -30,6 +30,17 @@ function truncate(text: string): string {
   return text.length > EXCERPT_LENGTH ? text.slice(0, EXCERPT_LENGTH) : text;
 }
 
+// Same "log and continue" posture as fetchSemanticHits below, applied to
+// each Mongo leg individually: this branch adds brand-new text indexes on
+// Note/Document that Mongoose builds asynchronously (autoIndex) on model
+// init, so a $text query arriving before that build finishes throws "text
+// index required for $text query" - that must degrade this one leg to no
+// hits, not 500 the whole request.
+function logKeywordError(label: 'note' | 'document', err: unknown): void {
+  const safeError = err instanceof Error ? { message: err.message } : { value: String(err) };
+  console.error(`[search] ${label} keyword query failed, degrading to no ${label} hits`, safeError);
+}
+
 // Isolated so a down/unreachable AI service degrades search to keyword-only
 // results instead of failing the whole request — same "log and continue"
 // posture the codebase already uses for other best-effort AI-service calls
@@ -56,6 +67,10 @@ async function fetchSemanticHits(
         limit: input.limit,
         ...(input.sourceType && { source_type: input.sourceType }),
       }),
+      // Defensive timeout, not a tuned SLA - this call is awaited inline in
+      // the search request path, and without it a hung (not down) AI
+      // service would stall the request indefinitely.
+      signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) {
       throw new Error(`AI service returned ${response.status} searching`);
@@ -89,14 +104,24 @@ export async function search(
           workspaceId: workspace.id,
           status: { $in: ['active', 'archived'] },
           $text: { $search: input.query },
-        }).limit(input.limit),
+        })
+          .limit(input.limit)
+          .catch((error) => {
+            logKeywordError('note', error);
+            return [];
+          }),
     input.sourceType === 'note'
       ? Promise.resolve([])
       : Document.find({
           ownerId,
           workspaceId: workspace.id,
           $text: { $search: input.query },
-        }).limit(input.limit),
+        })
+          .limit(input.limit)
+          .catch((error) => {
+            logKeywordError('document', error);
+            return [];
+          }),
     fetchSemanticHits(ownerId, workspace.id, input, { ...deps, fetchImpl }),
   ]);
 
@@ -161,14 +186,23 @@ export async function search(
     });
   }
 
-  // Scored (semantic/both) results first, descending by score; keyword-only
-  // results after, in the order Mongo returned them (Array.sort is stable).
-  const sorted = [...merged.values()].sort((a, b) => {
-    if (a.score !== null && b.score !== null) return b.score - a.score;
-    if (a.score !== null) return -1;
-    if (b.score !== null) return 1;
-    return 0;
-  });
+  // Scored (semantic/both) results, descending by score, and keyword-only
+  // results, in the order Mongo returned them, kept as separate groups
+  // rather than one combined sorted list - an oversized-but-low-relevance
+  // scored group must not be able to evict every keyword-only hit once this
+  // gets truncated to `limit` below.
+  const scored = [...merged.values()]
+    .filter((r) => r.score !== null)
+    .sort((a, b) => b.score! - a.score!);
+  const keywordOnly = [...merged.values()].filter((r) => r.score === null);
 
-  return sorted.slice(0, input.limit);
+  // Reserve up to half of `limit` for the scored group, then fill the rest
+  // from keyword-only; if either group comes up short, let the other group
+  // fill the remainder instead of leaving the page under-full.
+  const limit = input.limit;
+  let scoredTake = Math.min(scored.length, Math.ceil(limit / 2));
+  const keywordTake = Math.min(keywordOnly.length, limit - scoredTake);
+  scoredTake = Math.min(scored.length, limit - keywordTake);
+
+  return [...scored.slice(0, scoredTake), ...keywordOnly.slice(0, keywordTake)];
 }

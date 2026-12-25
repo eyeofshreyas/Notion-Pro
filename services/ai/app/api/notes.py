@@ -68,12 +68,12 @@ def ingest_note(body: NoteIngestRequest):
 
 @router.delete("/{note_id}/vectors")
 def delete_vectors(note_id: str):
-    try:
-        delete_source_vectors(note_id)
-    except Exception:  # noqa: BLE001 - this cleanup endpoint is idempotent
-        # by contract (same "never raise, degrade instead" precedent as
-        # api/health.py): a note row can be deleted on the Node side
-        # regardless of whether Qdrant itself is reachable right now, and
-        # the caller already treats this call as best-effort cleanup.
-        pass
+    # delete_source_vectors already treats "collection doesn't exist yet"
+    # (Qdrant 404 - nothing to delete) as a no-op and returns normally, so
+    # there's nothing left here to swallow as idempotent. Any exception that
+    # still reaches this point is a genuine Qdrant failure - let it
+    # propagate into a 5xx so the Node caller's error path (log + re-enqueue
+    # via the note-ingest job) actually fires, instead of this endpoint
+    # lying with "deleted": true while the note stays searchable.
+    delete_source_vectors(note_id)
     return {"deleted": True}

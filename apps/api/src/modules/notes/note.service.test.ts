@@ -339,3 +339,38 @@ test('an enqueue failure is logged and does not fail the create/update call', as
     createNote('user-A', { workspaceId: ws.id, content: someNonEmptyDoc }),
   ).resolves.toBeDefined();
 });
+
+// Finding #4: renaming a note (no content change) must still refresh
+// Qdrant's title payload, or it goes stale until some unrelated future
+// content edit happens to touch the index again.
+test('a title-only update reindexes the note instead of leaving its title payload stale', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const note = await createNote('user-A', { workspaceId: ws.id, content: someNonEmptyDoc });
+  vi.clearAllMocks();
+  await updateNote('user-A', note.id, { title: 'Renamed' });
+  expect(enqueueNoteIngest).toHaveBeenCalledWith(note.id);
+});
+
+test('a tags/parentId-only update does not touch the index', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const note = await createNote('user-A', { workspaceId: ws.id, content: someNonEmptyDoc });
+  vi.clearAllMocks();
+  await updateNote('user-A', note.id, { tags: ['a'] });
+  expect(enqueueNoteIngest).not.toHaveBeenCalled();
+  expect(deleteSourceVectors).not.toHaveBeenCalled();
+});
+
+// Finding #3: a failed direct vector delete on trash must not lose the
+// failure silently — re-enqueueing routes the retry through the
+// note-ingest job's own BullMQ retry/backoff instead of leaving the
+// trashed note's vectors (and search result) live forever.
+test('a failed vector delete on trash re-enqueues ingestion as a retry fallback', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const note = await createNote('user-A', { workspaceId: ws.id, content: someNonEmptyDoc });
+  vi.clearAllMocks();
+  vi.mocked(deleteSourceVectors).mockRejectedValueOnce(new Error('qdrant down'));
+
+  await trashNote('user-A', note.id);
+
+  expect(enqueueNoteIngest).toHaveBeenCalledWith(note.id);
+});

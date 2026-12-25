@@ -7,6 +7,7 @@ from app.core.config import get_settings
 from app.document_processing.chunking import Chunk
 from app.vector_store.qdrant_store import (
     _BATCH_SIZE,
+    _MIN_RELEVANCE_SCORE,
     _POINT_ID_NAMESPACE,
     delete_source_vectors,
     search_chunks,
@@ -215,6 +216,7 @@ def test_search_chunks_posts_vector_and_ownership_filter(monkeypatch):
     ]
     assert body["vector"] == [0.1, 0.2]
     assert body["limit"] == 5
+    assert body["score_threshold"] == _MIN_RELEVANCE_SCORE
     assert hits == [{
         "source_type": "note", "source_id": "n1", "chunk_id": "n1:0",
         "title": "T", "page_number": None, "content": "hi", "score": 0.9,

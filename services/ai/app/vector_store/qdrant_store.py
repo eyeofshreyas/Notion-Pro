@@ -116,6 +116,14 @@ def delete_source_vectors(source_id: str) -> None:
         response.raise_for_status()
 
 
+# ponytail: 0.2 cosine similarity is a conservative floor to cut off
+# obviously-irrelevant nearest neighbors (Qdrant's points/search otherwise
+# returns its top-k unconditionally, even for a query with no real match in
+# the workspace) - not a tuned value, revisit once real query/result pairs
+# are available to calibrate against.
+_MIN_RELEVANCE_SCORE = 0.2
+
+
 def search_chunks(
     query_vector: list[float],
     owner_id: str,
@@ -141,6 +149,7 @@ def search_chunks(
                 "filter": {"must": must_filters},
                 "limit": limit,
                 "with_payload": True,
+                "score_threshold": _MIN_RELEVANCE_SCORE,
             },
         )
         if response.status_code == 404:

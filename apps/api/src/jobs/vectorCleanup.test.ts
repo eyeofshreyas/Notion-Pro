@@ -41,3 +41,16 @@ test('throws when the AI service responds with a non-ok status', async () => {
 
   await expect(deleteSourceVectors('n1')).rejects.toThrow();
 });
+
+test('passes a request timeout to fetch so a hung AI service cannot stall this call forever', async () => {
+  process.env.AI_SERVICE_URL = 'http://ai';
+  process.env.INTERNAL_SERVICE_SECRET = 's';
+  const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+  vi.stubGlobal('fetch', fetchMock);
+
+  const { deleteSourceVectors } = await import('./vectorCleanup');
+  await deleteSourceVectors('n1');
+
+  const [, opts] = fetchMock.mock.calls[0];
+  expect(opts.signal).toBeInstanceOf(AbortSignal);
+});

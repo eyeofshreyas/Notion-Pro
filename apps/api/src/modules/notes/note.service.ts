@@ -284,6 +284,14 @@ export async function updateNote(
     { returnDocument: 'after' },
   );
   if (!updated) throw new NoteNotFoundError();
+
+  // A title change alone (no content change) still lands in Qdrant's title
+  // payload — skip indexing only when title didn't actually change
+  // (tags/parentId-only updates don't touch the indexed payload).
+  if (set.title !== undefined) {
+    await indexAfterSave(updated._id.toString(), updated.plainText);
+  }
+
   return toDTO(updated);
 }
 
@@ -306,8 +314,15 @@ export async function trashNote(ownerId: string, noteId: string): Promise<NoteDT
   const note = await setStatus(ownerId, noteId, 'trashed');
   // Trashing deletes vectors unconditionally, regardless of content — not
   // via indexAfterSave, which would skip blank notes instead of deindexing
-  // them.
-  await deleteSourceVectors(note.id).catch((err) => logIndexError(note.id, err));
+  // them. A failed direct delete must not leave the trashed note's vectors
+  // live (and searchable) forever: fall back to re-enqueueing the
+  // note-ingest job, which already deletes a trashed note's vectors with
+  // BullMQ's own retry/backoff — routing the retry through a path that
+  // already exists instead of losing the failure entirely.
+  await deleteSourceVectors(note.id).catch((err) => {
+    logIndexError(note.id, err);
+    return enqueueNoteIngest(note.id).catch((enqueueErr) => logIndexError(note.id, enqueueErr));
+  });
   return note;
 }
 
