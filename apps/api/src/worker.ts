@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { loadEnv } from './config/env.js';
-import { createWorker } from './jobs/worker.js';
+import { createWorker, createNoteWorker } from './jobs/worker.js';
 
 const env = loadEnv(process.env);
 
@@ -15,6 +15,10 @@ mongoose
     const worker = createWorker(env);
     console.log('worker listening on document-ingest queue');
     process.on('SIGTERM', () => worker.close());
+
+    const noteWorker = createNoteWorker(env);
+    console.log('worker listening on note-ingest queue');
+    process.on('SIGTERM', () => noteWorker.close());
   })
   .catch((err: unknown) => {
     const safeError =
