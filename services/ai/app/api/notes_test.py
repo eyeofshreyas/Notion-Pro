@@ -44,7 +44,13 @@ def test_ingest_endpoint_rejects_missing_internal_secret():
     response = client.post(
         "/internal/notes/ingest",
         headers={"X-Internal-Secret": ""},
-        json={"note_id": "n1", "owner_id": "u1", "workspace_id": "w1", "title": "A", "plain_text": "hello"},
+        json={
+            "note_id": "n1",
+            "owner_id": "u1",
+            "workspace_id": "w1",
+            "title": "A",
+            "plain_text": "hello",
+        },
     )
     assert response.status_code == 401
 
@@ -55,7 +61,13 @@ def test_ingest_returns_zero_chunks_and_deletes_vectors_for_blank_content(mocker
     response = client.post(
         "/internal/notes/ingest",
         headers={"X-Internal-Secret": settings.internal_service_secret},
-        json={"note_id": "n1", "owner_id": "u1", "workspace_id": "w1", "title": "A", "plain_text": "   "},
+        json={
+            "note_id": "n1",
+            "owner_id": "u1",
+            "workspace_id": "w1",
+            "title": "A",
+            "plain_text": "   ",
+        },
     )
     assert response.status_code == 200
     assert response.json() == {"chunk_count": 0}
@@ -67,7 +79,13 @@ def test_ingest_chunks_embeds_and_upserts_nonblank_content():
     response = client.post(
         "/internal/notes/ingest",
         headers={"X-Internal-Secret": settings.internal_service_secret},
-        json={"note_id": "n1", "owner_id": "u1", "workspace_id": "w1", "title": "A", "plain_text": "hello world"},
+        json={
+            "note_id": "n1",
+            "owner_id": "u1",
+            "workspace_id": "w1",
+            "title": "A",
+            "plain_text": "hello world",
+        },
     )
     assert response.status_code == 200
     assert response.json() == {"chunk_count": 1}
@@ -76,12 +94,20 @@ def test_ingest_chunks_embeds_and_upserts_nonblank_content():
 def test_ingest_maps_a_deterministic_4xx_from_embed_texts_to_422(mocker):
     mocker.patch(
         "app.api.notes.embed_texts",
-        side_effect=httpx2.HTTPStatusError("e", request=None, response=httpx2.Response(400)),
+        side_effect=httpx2.HTTPStatusError(
+            "e", request=None, response=httpx2.Response(400)
+        ),
     )
     response = client.post(
         "/internal/notes/ingest",
         headers={"X-Internal-Secret": settings.internal_service_secret},
-        json={"note_id": "n1", "owner_id": "u1", "workspace_id": "w1", "title": "A", "plain_text": "hello"},
+        json={
+            "note_id": "n1",
+            "owner_id": "u1",
+            "workspace_id": "w1",
+            "title": "A",
+            "plain_text": "hello",
+        },
     )
     assert response.status_code == 422
 

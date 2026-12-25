@@ -39,7 +39,9 @@ def ingest_note(body: NoteIngestRequest):
 
     settings = get_settings()
     # Chunk the text using the existing chunker with page_number=None
-    chunks = chunk_text([(None, body.plain_text)], settings.chunk_size, settings.chunk_overlap)
+    chunks = chunk_text(
+        [(None, body.plain_text)], settings.chunk_size, settings.chunk_overlap
+    )
 
     try:
         vectors = embed_texts([chunk.content for chunk in chunks])
@@ -49,7 +51,15 @@ def ingest_note(body: NoteIngestRequest):
         # note has zero vectors is just the gap between these two calls
         # rather than the whole embed duration above.
         delete_source_vectors(body.note_id)
-        upsert_chunks(body.note_id, body.owner_id, body.workspace_id, body.title, chunks, vectors, "note")
+        upsert_chunks(
+            body.note_id,
+            body.owner_id,
+            body.workspace_id,
+            body.title,
+            chunks,
+            vectors,
+            "note",
+        )
     except httpx2.HTTPStatusError as exc:
         status_code = exc.response.status_code
         # Only a status that means "this request's content is the problem"

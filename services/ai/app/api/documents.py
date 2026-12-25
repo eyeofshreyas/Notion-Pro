@@ -54,7 +54,9 @@ def ingest_document(
         # A reprocess whose chunk count shrinks still never leaves orphaned
         # Qdrant points behind.
         delete_source_vectors(document_id)
-        upsert_chunks(document_id, owner_id, workspace_id, title, chunks, vectors, "document")
+        upsert_chunks(
+            document_id, owner_id, workspace_id, title, chunks, vectors, "document"
+        )
     except httpx2.HTTPStatusError as exc:
         status_code = exc.response.status_code
         # Only a status that means "this request's content is the problem"

@@ -231,7 +231,8 @@ def test_search_chunks_adds_source_type_to_filter_when_given(monkeypatch):
     search_chunks([0.1], "owner1", "ws1", "document", 5)
 
     body = client.calls[0][2]
-    assert {"key": "source_type", "match": {"value": "document"}} in body["filter"]["must"]
+    expected_filter = {"key": "source_type", "match": {"value": "document"}}
+    assert expected_filter in body["filter"]["must"]
 
 
 def test_search_chunks_treats_missing_collection_as_no_results(monkeypatch):

@@ -30,6 +30,8 @@ def search(body: SearchRequest):
     vector = embed_texts([body.query])[0]
 
     # Search the chunks with the vector and filters
-    hits = search_chunks(vector, body.owner_id, body.workspace_id, body.source_type, body.limit)
+    hits = search_chunks(
+        vector, body.owner_id, body.workspace_id, body.source_type, body.limit
+    )
 
     return {"results": hits}

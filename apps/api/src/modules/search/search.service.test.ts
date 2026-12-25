@@ -8,7 +8,11 @@ import { WorkspaceNotFoundError } from '../workspaces/workspace.service';
 
 let mongod: MongoMemoryServer;
 let ws: IWorkspace & { id: string };
-let deps: { aiServiceUrl: string; internalServiceSecret: string; fetchImpl: ReturnType<typeof vi.fn> };
+let deps: {
+  aiServiceUrl: string;
+  internalServiceSecret: string;
+  fetchImpl: ReturnType<typeof vi.fn>;
+};
 
 beforeAll(async () => {
   mongod = await MongoMemoryServer.create();
@@ -151,7 +155,12 @@ test("passes the caller's verified ownerId/workspaceId and limit to the AI servi
   deps.fetchImpl.mockResolvedValue(new Response(JSON.stringify({ results: [] }), { status: 200 }));
   await search('u1', { workspaceId: ws.id, query: 'q', limit: 7 }, deps);
   const [, opts] = deps.fetchImpl.mock.calls[0];
-  expect(JSON.parse(opts.body)).toEqual({ query: 'q', owner_id: 'u1', workspace_id: ws.id, limit: 7 });
+  expect(JSON.parse(opts.body)).toEqual({
+    query: 'q',
+    owner_id: 'u1',
+    workspace_id: ws.id,
+    limit: 7,
+  });
 });
 
 test('a trashed note is excluded from keyword results; an archived note is included', async () => {

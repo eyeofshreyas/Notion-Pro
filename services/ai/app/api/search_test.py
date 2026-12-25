@@ -46,7 +46,13 @@ def test_search_endpoint_embeds_query_and_forwards_filters(mocker):
     response = client.post(
         "/internal/search",
         headers={"X-Internal-Secret": settings.internal_service_secret},
-        json={"query": "q", "owner_id": "u1", "workspace_id": "w1", "source_type": "note", "limit": 7},
+        json={
+            "query": "q",
+            "owner_id": "u1",
+            "workspace_id": "w1",
+            "source_type": "note",
+            "limit": 7,
+        },
     )
     assert response.status_code == 200
     assert response.json() == {"results": []}
