@@ -44,3 +44,14 @@ export const uploadRateLimiter: RequestHandler = rateLimit({
   legacyHeaders: false,
   handler: rateLimitedHandler,
 });
+
+// ponytail: 60 req / 15 min per IP is a generous default for normal
+// interactive search-as-you-type use, not a tuned value — revisit if real
+// usage needs a different threshold.
+export const searchRateLimiter: RequestHandler = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: rateLimitedHandler,
+});
