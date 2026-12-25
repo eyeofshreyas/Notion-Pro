@@ -95,6 +95,24 @@ test('listConversations returns conversations for the workspace, most recently u
   expect(items.map((c) => c.id)).toEqual([a.id, b.id]);
 });
 
+// Review finding (Important #2): new Date('garbage') is Invalid Date, and
+// Mongoose throws a CastError on that filter value instead of matching
+// nothing — every other module's own cursor pagination (listNotes,
+// listWorkspaces, listDocuments) already guards against this and returns
+// an empty page instead.
+test('listConversations treats an unparseable cursor as the end of the list', async () => {
+  await createConversation('u1', { workspaceId: ws.id });
+
+  const { items, nextCursor } = await listConversations('u1', {
+    workspaceId: ws.id,
+    limit: 20,
+    cursor: 'not-a-real-cursor',
+  });
+
+  expect(items).toEqual([]);
+  expect(nextCursor).toBeNull();
+});
+
 test("getConversation returns another user's conversation as not found", async () => {
   const conv = await createConversation('u1', { workspaceId: ws.id });
   await expect(getConversation('other-user', conv.id)).rejects.toBeInstanceOf(
@@ -208,6 +226,62 @@ test('askQuestion treats a network-level fetch failure as ChatServiceUnavailable
     ChatServiceUnavailableError,
   );
   expect(await Message.countDocuments({ conversationId: conv.id })).toBe(0);
+});
+
+// Review finding (Critical #1): an empty `answer` string is a usable-looking
+// 200 response, but Message's `content` field is required — without a
+// pre-write check, the user message got inserted first, then the
+// assistant-message insert failed validation, leaving the question
+// persisted with no answer (and unmapped as a raw 500 on top of that).
+test('askQuestion persists nothing when the AI response has an empty answer', async () => {
+  const conv = await createConversation('u1', { workspaceId: ws.id });
+  deps.fetchImpl.mockResolvedValue(
+    new Response(JSON.stringify({ answer: '', citations: [] }), { status: 200 }),
+  );
+
+  await expect(askQuestion('u1', conv.id, { content: 'hi' }, deps)).rejects.toBeInstanceOf(
+    ChatServiceUnavailableError,
+  );
+  expect(await Message.countDocuments({ conversationId: conv.id })).toBe(0);
+});
+
+// Review finding (Critical #1, same root cause): a 200 response whose body
+// isn't valid JSON must fail the same way, not reject uncaught out of
+// response.json() straight into an unmapped 500.
+test('askQuestion maps a non-JSON AI response body to ChatServiceUnavailableError', async () => {
+  const conv = await createConversation('u1', { workspaceId: ws.id });
+  deps.fetchImpl.mockResolvedValue(new Response('not json', { status: 200 }));
+
+  await expect(askQuestion('u1', conv.id, { content: 'hi' }, deps)).rejects.toBeInstanceOf(
+    ChatServiceUnavailableError,
+  );
+  expect(await Message.countDocuments({ conversationId: conv.id })).toBe(0);
+});
+
+// Review finding (Critical #1): a blank citation title/content is a
+// cosmetic data issue on the *cited source* (e.g. a note PATCHed to
+// title: ''), not a reason to fail the whole exchange - it must be
+// normalized with a fallback instead of tripping Message's required-field
+// validation after the user message is already written.
+test('askQuestion normalizes a blank citation title and content instead of failing the exchange', async () => {
+  const conv = await createConversation('u1', { workspaceId: ws.id });
+  deps.fetchImpl.mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        answer: 'answer text',
+        citations: [
+          { source_type: 'note', source_id: 's1', chunk_id: 's1:0', title: '', page_number: null, content: '' },
+        ],
+      }),
+      { status: 200 },
+    ),
+  );
+
+  const result = await askQuestion('u1', conv.id, { content: 'hi' }, deps);
+
+  expect(result.assistantMessage.sources[0].title).not.toBe('');
+  expect(result.assistantMessage.sources[0].excerpt).not.toBe('');
+  expect(await Message.countDocuments({ conversationId: conv.id })).toBe(2);
 });
 
 test('askQuestion sends only the 10 most recent prior messages as history', async () => {

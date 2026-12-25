@@ -159,7 +159,14 @@ export async function listConversations(
 
   const filter: Record<string, unknown> = { ownerId, workspaceId: workspace.id };
   if (filters.cursor) {
-    filter.updatedAt = { $lt: new Date(filters.cursor) };
+    // An unparseable cursor must degrade to "end of the list", same as
+    // every other module's own cursor guard (listNotes, listWorkspaces,
+    // listDocuments) — not a CastError thrown straight out of Mongoose.
+    const cursorDate = new Date(filters.cursor);
+    if (Number.isNaN(cursorDate.getTime())) {
+      return { items: [], nextCursor: null };
+    }
+    filter.updatedAt = { $lt: cursorDate };
   }
 
   // Fetch one extra row to know whether another page exists, without a
@@ -248,38 +255,70 @@ export async function askQuestion(
     throw new ChatServiceUnavailableError();
   }
 
-  const { answer, citations } = (await response.json()) as {
-    answer: string;
-    citations: Array<{
-      source_type: 'note' | 'document';
-      source_id: string;
-      chunk_id: string;
-      title: string;
-      page_number: number | null;
-      content: string;
-    }>;
-  };
+  // A malformed body (not JSON, or an unusable `answer`) is the AI service
+  // giving us garbage - same failure class as a non-2xx response, and it
+  // must be caught here, before any write, not left to reject uncaught out
+  // of response.json() or to pass a bad value into the writes below.
+  let answer: string;
+  let citations: Array<{
+    source_type: 'note' | 'document';
+    source_id: string;
+    chunk_id: string;
+    title: string;
+    page_number: number | null;
+    content: string;
+  }>;
+  try {
+    ({ answer, citations } = (await response.json()) as {
+      answer: string;
+      citations: typeof citations;
+    });
+  } catch {
+    throw new ChatServiceUnavailableError();
+  }
+  if (typeof answer !== 'string' || answer.trim().length === 0) {
+    throw new ChatServiceUnavailableError();
+  }
 
-  const userMsg = await Message.create({
-    conversationId: conv._id.toString(),
-    ownerId,
-    role: 'user',
-    content: input.content,
-  });
-  const assistantMsg = await Message.create({
-    conversationId: conv._id.toString(),
-    ownerId,
-    role: 'assistant',
-    content: answer,
-    sources: citations.map((c) => ({
-      sourceType: c.source_type,
-      sourceId: c.source_id,
-      chunkId: c.chunk_id,
-      title: c.title,
-      pageNumber: c.page_number,
-      excerpt: c.content,
-    })),
-  });
+  // A cited source's own title/content can legitimately be blank (e.g. an
+  // untitled note) - that's a cosmetic data issue on the cited source, not
+  // a reason to fail the whole exchange, so it gets a fallback instead of
+  // tripping Message's required-field validation after the user message
+  // is already written.
+  const sources = citations.map((c) => ({
+    sourceType: c.source_type,
+    sourceId: c.source_id,
+    chunkId: c.chunk_id,
+    title: c.title || 'Untitled',
+    pageNumber: c.page_number,
+    excerpt: c.content || '(no excerpt available)',
+  }));
+
+  // insertMany validates every document before writing any of them, so an
+  // unanticipated validation failure here still leaves nothing persisted -
+  // the same "nothing on failure" guarantee as the checks above, as a
+  // backstop rather than the primary mechanism.
+  let inserted: Array<IMessage & { _id: Types.ObjectId }>;
+  try {
+    inserted = (await Message.insertMany([
+      {
+        conversationId: conv._id.toString(),
+        ownerId,
+        role: 'user',
+        content: input.content,
+      },
+      {
+        conversationId: conv._id.toString(),
+        ownerId,
+        role: 'assistant',
+        content: answer,
+        sources,
+      },
+    ])) as unknown as Array<IMessage & { _id: Types.ObjectId }>;
+  } catch {
+    throw new ChatServiceUnavailableError();
+  }
+  const [userMsg, assistantMsg] = inserted;
 
   // Bumps the conversation's recency position in listConversations — only
   // activity (a new message), not just a rename, should move it.
