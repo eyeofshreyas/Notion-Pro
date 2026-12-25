@@ -238,7 +238,10 @@ export async function askQuestion(
   try {
     response = await fetchImpl(`${deps.aiServiceUrl}/internal/chat`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': deps.internalServiceSecret },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Internal-Secret': deps.internalServiceSecret,
+      },
       body: JSON.stringify({
         query: input.content,
         owner_id: ownerId,

@@ -48,14 +48,18 @@ test('createConversation defaults scope to workspace when omitted', async () => 
 });
 
 test('createConversation throws WorkspaceNotFoundError for a workspace the caller does not own', async () => {
-  await expect(
-    createConversation('other-user', { workspaceId: ws.id }),
-  ).rejects.toBeInstanceOf(WorkspaceNotFoundError);
+  await expect(createConversation('other-user', { workspaceId: ws.id })).rejects.toBeInstanceOf(
+    WorkspaceNotFoundError,
+  );
 });
 
 test('createConversation accepts selected_sources scope when every source is owned by the caller', async () => {
   const note = await Note.create({
-    ownerId: 'u1', workspaceId: ws.id, title: 'N', content: {}, plainText: '',
+    ownerId: 'u1',
+    workspaceId: ws.id,
+    title: 'N',
+    content: {},
+    plainText: '',
   });
   const conv = await createConversation('u1', {
     workspaceId: ws.id,
@@ -66,7 +70,11 @@ test('createConversation accepts selected_sources scope when every source is own
 
 test('createConversation rejects selected_sources scope naming a source the caller does not own', async () => {
   const note = await Note.create({
-    ownerId: 'someone-else', workspaceId: ws.id, title: 'N', content: {}, plainText: '',
+    ownerId: 'someone-else',
+    workspaceId: ws.id,
+    title: 'N',
+    content: {},
+    plainText: '',
   });
   await expect(
     createConversation('u1', {
@@ -123,7 +131,12 @@ test("getConversation returns another user's conversation as not found", async (
 test('getConversation returns messages oldest-first', async () => {
   const conv = await createConversation('u1', { workspaceId: ws.id });
   await Message.create({ conversationId: conv.id, ownerId: 'u1', role: 'user', content: 'first' });
-  await Message.create({ conversationId: conv.id, ownerId: 'u1', role: 'assistant', content: 'second' });
+  await Message.create({
+    conversationId: conv.id,
+    ownerId: 'u1',
+    role: 'assistant',
+    content: 'second',
+  });
 
   const { messages } = await getConversation('u1', conv.id);
 
@@ -133,7 +146,12 @@ test('getConversation returns messages oldest-first', async () => {
 test('getConversation caps messages at the 50 most recent', async () => {
   const conv = await createConversation('u1', { workspaceId: ws.id });
   for (let i = 0; i < 55; i++) {
-    await Message.create({ conversationId: conv.id, ownerId: 'u1', role: 'user', content: `m${i}` });
+    await Message.create({
+      conversationId: conv.id,
+      ownerId: 'u1',
+      role: 'user',
+      content: `m${i}`,
+    });
   }
 
   const { messages } = await getConversation('u1', conv.id);
@@ -159,7 +177,11 @@ test("deleteConversation throws ConversationNotFoundError for another user's con
   );
 });
 
-let deps: { aiServiceUrl: string; internalServiceSecret: string; fetchImpl: ReturnType<typeof vi.fn> };
+let deps: {
+  aiServiceUrl: string;
+  internalServiceSecret: string;
+  fetchImpl: ReturnType<typeof vi.fn>;
+};
 
 beforeEach(() => {
   deps = {
@@ -171,9 +193,9 @@ beforeEach(() => {
 
 test("askQuestion throws ConversationNotFoundError for another user's conversation", async () => {
   const conv = await createConversation('u1', { workspaceId: ws.id });
-  await expect(
-    askQuestion('other-user', conv.id, { content: 'hi' }, deps),
-  ).rejects.toBeInstanceOf(ConversationNotFoundError);
+  await expect(askQuestion('other-user', conv.id, { content: 'hi' }, deps)).rejects.toBeInstanceOf(
+    ConversationNotFoundError,
+  );
 });
 
 test("askQuestion saves the user and assistant messages and bumps the conversation's updatedAt", async () => {
@@ -183,7 +205,14 @@ test("askQuestion saves the user and assistant messages and bumps the conversati
       JSON.stringify({
         answer: 'The answer',
         citations: [
-          { source_type: 'note', source_id: 's1', chunk_id: 's1:0', title: 'T', page_number: null, content: 'excerpt' },
+          {
+            source_type: 'note',
+            source_id: 's1',
+            chunk_id: 's1:0',
+            title: 'T',
+            page_number: null,
+            content: 'excerpt',
+          },
         ],
       }),
       { status: 200 },
@@ -197,7 +226,16 @@ test("askQuestion saves the user and assistant messages and bumps the conversati
   expect(result.assistantMessage).toMatchObject({
     role: 'assistant',
     content: 'The answer',
-    sources: [{ sourceType: 'note', sourceId: 's1', chunkId: 's1:0', title: 'T', pageNumber: null, excerpt: 'excerpt' }],
+    sources: [
+      {
+        sourceType: 'note',
+        sourceId: 's1',
+        chunkId: 's1:0',
+        title: 'T',
+        pageNumber: null,
+        excerpt: 'excerpt',
+      },
+    ],
   });
   const after = (await Conversation.findById(conv.id))!.updatedAt;
   expect(after.getTime()).toBeGreaterThan(before.getTime());
@@ -270,7 +308,14 @@ test('askQuestion normalizes a blank citation title and content instead of faili
       JSON.stringify({
         answer: 'answer text',
         citations: [
-          { source_type: 'note', source_id: 's1', chunk_id: 's1:0', title: '', page_number: null, content: '' },
+          {
+            source_type: 'note',
+            source_id: 's1',
+            chunk_id: 's1:0',
+            title: '',
+            page_number: null,
+            content: '',
+          },
         ],
       }),
       { status: 200 },
@@ -287,7 +332,12 @@ test('askQuestion normalizes a blank citation title and content instead of faili
 test('askQuestion sends only the 10 most recent prior messages as history', async () => {
   const conv = await createConversation('u1', { workspaceId: ws.id });
   for (let i = 0; i < 11; i++) {
-    await Message.create({ conversationId: conv.id, ownerId: 'u1', role: 'user', content: `m${i}` });
+    await Message.create({
+      conversationId: conv.id,
+      ownerId: 'u1',
+      role: 'user',
+      content: `m${i}`,
+    });
   }
   deps.fetchImpl.mockResolvedValue(
     new Response(JSON.stringify({ answer: 'a', citations: [] }), { status: 200 }),
@@ -303,7 +353,11 @@ test('askQuestion sends only the 10 most recent prior messages as history', asyn
 
 test("askQuestion forwards the conversation's own stored scope to the AI service", async () => {
   const note = await Note.create({
-    ownerId: 'u1', workspaceId: ws.id, title: 'N', content: {}, plainText: '',
+    ownerId: 'u1',
+    workspaceId: ws.id,
+    title: 'N',
+    content: {},
+    plainText: '',
   });
   const conv = await createConversation('u1', {
     workspaceId: ws.id,

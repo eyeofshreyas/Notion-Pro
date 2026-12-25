@@ -262,7 +262,9 @@ def test_search_chunks_omits_source_ids_filter_when_not_given(monkeypatch):
 # list is a caller saying "scope to nothing", not "no filter at all" - it
 # must fail CLOSED (filter to zero points), the same as a non-empty list,
 # not silently fall through to None's "unrestricted" behavior.
-def test_search_chunks_filters_to_nothing_for_an_explicitly_empty_source_ids_list(monkeypatch):
+def test_search_chunks_filters_to_nothing_for_an_explicitly_empty_source_ids_list(
+    monkeypatch,
+):
     client = _FakeClient(post_responses=[_FakeResponse(200)])
     client.post_responses[0]._json_data = {"result": []}
     _patch_client(monkeypatch, client)

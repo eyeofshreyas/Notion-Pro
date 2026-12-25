@@ -32,7 +32,9 @@ def generate_chat_completion(messages: list[dict]) -> str:
     """
     settings = get_settings()
     if not settings.openai_api_key:
-        logger.error("OPENAI_API_KEY is not configured; cannot generate chat completion")
+        logger.error(
+            "OPENAI_API_KEY is not configured; cannot generate chat completion"
+        )
         raise RuntimeError("AI provider not configured: missing OPENAI_API_KEY")
 
     with httpx2.Client(base_url=_BASE_URL, timeout=_TIMEOUT_SECONDS) as client:
