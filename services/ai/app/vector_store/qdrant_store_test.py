@@ -10,6 +10,7 @@ from app.vector_store.qdrant_store import (
     _MIN_RELEVANCE_SCORE,
     _POINT_ID_NAMESPACE,
     delete_source_vectors,
+    get_chunks_by_source,
     search_chunks,
     upsert_chunks,
 )
@@ -281,3 +282,42 @@ def test_search_chunks_treats_missing_collection_as_no_results(monkeypatch):
     _patch_client(monkeypatch, client)
 
     assert search_chunks([0.1], "owner1", "ws1", None, 5) == []
+
+
+def test_get_chunks_by_source_posts_scroll_with_ownership_filter(monkeypatch):
+    client = _FakeClient(post_responses=[_FakeResponse(200, {"result": {"points": []}})])
+    _patch_client(monkeypatch, client)
+
+    get_chunks_by_source("doc1", "owner1", "ws1")
+
+    method, path, body = client.calls[0]
+    assert method == "POST"
+    assert path == "/collections/knowledge_chunks/points/scroll"
+    assert body["limit"] == 150
+    assert {"key": "owner_id", "match": {"value": "owner1"}} in body["filter"]["must"]
+    assert {"key": "workspace_id", "match": {"value": "ws1"}} in body["filter"]["must"]
+    assert {"key": "source_id", "match": {"value": "doc1"}} in body["filter"]["must"]
+
+
+def test_get_chunks_by_source_sorts_out_of_order_points_by_chunk_index(monkeypatch):
+    points = [
+        {"payload": {"source_type": "document", "source_id": "doc1", "chunk_id": "doc1:2",
+                      "title": "T", "page_number": None, "chunk_index": 2, "content": "third"}},
+        {"payload": {"source_type": "document", "source_id": "doc1", "chunk_id": "doc1:0",
+                      "title": "T", "page_number": None, "chunk_index": 0, "content": "first"}},
+        {"payload": {"source_type": "document", "source_id": "doc1", "chunk_id": "doc1:1",
+                      "title": "T", "page_number": None, "chunk_index": 1, "content": "second"}},
+    ]
+    client = _FakeClient(post_responses=[_FakeResponse(200, {"result": {"points": points}})])
+    _patch_client(monkeypatch, client)
+
+    hits = get_chunks_by_source("doc1", "owner1", "ws1")
+
+    assert [h["content"] for h in hits] == ["first", "second", "third"]
+
+
+def test_get_chunks_by_source_returns_empty_list_when_collection_missing(monkeypatch):
+    client = _FakeClient(post_responses=[_FakeResponse(404)])
+    _patch_client(monkeypatch, client)
+
+    assert get_chunks_by_source("doc1", "owner1", "ws1") == []

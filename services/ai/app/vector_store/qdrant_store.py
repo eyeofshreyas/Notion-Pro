@@ -180,3 +180,48 @@ def search_chunks(
             "score": point.get("score"),
         })
     return hits
+
+
+def get_chunks_by_source(
+    source_id: str,
+    owner_id: str,
+    workspace_id: str,
+) -> list[dict]:
+    settings = get_settings()
+    # Build the filter with all three identity fields
+    must_filters = [
+        {"key": "owner_id", "match": {"value": owner_id}},
+        {"key": "workspace_id", "match": {"value": workspace_id}},
+        {"key": "source_id", "match": {"value": source_id}},
+    ]
+
+    with _client() as client:
+        response = client.post(
+            f"/collections/{settings.qdrant_collection}/points/scroll",
+            json={
+                "filter": {"must": must_filters},
+                "limit": 150,
+                "with_payload": True,
+            },
+        )
+        if response.status_code == 404:
+            # Collection hasn't been created yet - nothing to retrieve
+            return []
+        response.raise_for_status()
+
+    # Map results to the expected format and sort by chunk_index
+    # Scroll response nests points one level deeper than search
+    result = response.json()
+    hits = []
+    for point in result.get("result", {}).get("points", []):
+        payload = point.get("payload", {})
+        hits.append({
+            "source_type": payload.get("source_type"),
+            "source_id": payload.get("source_id"),
+            "chunk_id": payload.get("chunk_id"),
+            "title": payload.get("title"),
+            "page_number": payload.get("page_number"),
+            "chunk_index": payload.get("chunk_index"),
+            "content": payload.get("content"),
+        })
+    return sorted(hits, key=lambda h: h["chunk_index"])
