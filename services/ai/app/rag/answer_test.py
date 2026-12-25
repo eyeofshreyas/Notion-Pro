@@ -220,10 +220,16 @@ def test_build_answer_logs_a_warning_when_used_passages_is_malformed(mocker, cap
     mocker.patch("app.rag.answer.search_chunks", return_value=hits)
     mocker.patch(
         "app.rag.answer.generate_chat_completion",
-        return_value='{"answer": "a", "used_passages": "not-a-list"}',
+        return_value='{"answer": "a", "used_passages": "a secret value"}',
     )
 
     with caplog.at_level("WARNING"):
         build_answer("q", "owner1", "ws1", {"type": "workspace", "source_ids": None}, [])
 
-    assert any("falling back" in record.getMessage().lower() for record in caplog.records)
+    messages = [record.getMessage().lower() for record in caplog.records]
+    assert any("falling back" in m for m in messages)
+    # Security review: the field's own value is model-influenced data, not
+    # just a debug detail - log its type, never its contents (plan.md §11's
+    # "avoid logging... document contents" rule applies to this too).
+    assert not any("a secret value" in m for m in messages)
+    assert any("str" in m for m in messages)

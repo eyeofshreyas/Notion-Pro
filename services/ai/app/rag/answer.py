@@ -81,8 +81,8 @@ def _resolve_answer_and_citations(raw: str, hits: list[dict]) -> tuple[str, list
         # silently citing nothing.
         logger.warning(
             "Chat completion response's used_passages was not a list "
-            "(got %r); falling back to citing every retrieved passage",
-            used_passages,
+            "(got type %s); falling back to citing every retrieved passage",
+            type(used_passages).__name__,
         )
         return answer, hits
 
