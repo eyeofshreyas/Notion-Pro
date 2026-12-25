@@ -2,6 +2,7 @@ import { Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { AppEnv } from '../config/env.js';
 import { processDocumentIngestJob } from './documentIngest.job.js';
+import { processNoteIngestJob } from './noteIngest.job.js';
 import { LocalFileStorage } from '../modules/documents/document.storage.js';
 import { Document } from '../modules/documents/document.model.js';
 
@@ -61,5 +62,28 @@ export function createWorker(env: AppEnv): Worker {
       console.error('[worker] failed to record exhausted-retry failure', safeHandlerError);
     }
   });
+  return worker;
+}
+
+export function createNoteWorker(env: AppEnv): Worker {
+  // Own Redis connection, same reasoning as createWorker's: BullMQ requires
+  // maxRetriesPerRequest: null on a Worker's connection.
+  const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+  const worker = new Worker(
+    'note-ingest',
+    (job: Job<{ noteId: string }>) =>
+      processNoteIngestJob(job.data.noteId, {
+        aiServiceUrl: env.AI_SERVICE_URL,
+        internalServiceSecret: env.INTERNAL_SERVICE_SECRET,
+      }),
+    { connection },
+  );
+  // Same reasoning as createWorker's 'closed' handler — a connection we
+  // constructed ourselves is treated as "shared" by BullMQ and left open on
+  // worker.close() otherwise, which would hang the process on SIGTERM.
+  worker.on('closed', () => connection.disconnect());
+  // No 'failed' handler here — unlike Document, Note has no status field to
+  // write a permanent failure onto, so there's nothing left to do once
+  // BullMQ exhausts its retries beyond BullMQ's own logging.
   return worker;
 }
