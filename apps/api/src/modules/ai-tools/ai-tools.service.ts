@@ -165,6 +165,12 @@ export async function listSummaries(
   sourceType: 'note' | 'document',
   sourceId: string,
 ): Promise<SummaryDTO[]> {
+  // Re-verifies the caller still owns the source before querying Summary —
+  // Summary.find({ ownerId, ... }) alone can't distinguish "no records yet"
+  // from "not your source", and would otherwise 200 with [] for someone
+  // else's sourceId instead of surfacing a 404 via NoteNotFoundError/
+  // DocumentNotFoundError.
+  await resolveSourceForAiTools(ownerId, sourceType, sourceId, false);
   const docs = await Summary.find({ ownerId, sourceType, sourceId }).sort({ createdAt: -1 });
   return docs.map(toSummaryDTO);
 }

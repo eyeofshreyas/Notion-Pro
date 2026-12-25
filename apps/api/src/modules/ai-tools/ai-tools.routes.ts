@@ -7,7 +7,6 @@ import { aiToolsRateLimiter } from '../../middleware/rateLimit.js';
 import { NoteNotFoundError } from '../notes/note.service.js';
 import { DocumentNotFoundError } from '../documents/document.service.js';
 import {
-  resolveSourceForAiTools,
   generateSummary,
   createSummary,
   listSummaries,
@@ -108,11 +107,6 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
     }
 
     try {
-      // Confirms the caller still owns the source (404s otherwise) before
-      // listing — listSummaries itself only scopes by ownerId on the Summary
-      // collection, which would silently return [] rather than 404 for a
-      // source someone else owns.
-      await resolveSourceForAiTools(req.userId!, sourceType, String(req.params.sourceId), false);
       const items = await listSummaries(req.userId!, sourceType, String(req.params.sourceId));
       ok(res, 200, items);
     } catch (err) {
