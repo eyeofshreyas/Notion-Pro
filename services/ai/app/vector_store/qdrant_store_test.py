@@ -258,6 +258,22 @@ def test_search_chunks_omits_source_ids_filter_when_not_given(monkeypatch):
     assert all(f.get("key") != "source_id" for f in body["filter"]["must"])
 
 
+# Security-review hardening (post-commit): an explicitly empty source_ids
+# list is a caller saying "scope to nothing", not "no filter at all" - it
+# must fail CLOSED (filter to zero points), the same as a non-empty list,
+# not silently fall through to None's "unrestricted" behavior.
+def test_search_chunks_filters_to_nothing_for_an_explicitly_empty_source_ids_list(monkeypatch):
+    client = _FakeClient(post_responses=[_FakeResponse(200)])
+    client.post_responses[0]._json_data = {"result": []}
+    _patch_client(monkeypatch, client)
+
+    search_chunks([0.1], "owner1", "ws1", None, 5, source_ids=[])
+
+    body = client.calls[0][2]
+    expected_filter = {"key": "source_id", "match": {"any": []}}
+    assert expected_filter in body["filter"]["must"]
+
+
 def test_search_chunks_treats_missing_collection_as_no_results(monkeypatch):
     client = _FakeClient(post_responses=[_FakeResponse(404)])
     _patch_client(monkeypatch, client)

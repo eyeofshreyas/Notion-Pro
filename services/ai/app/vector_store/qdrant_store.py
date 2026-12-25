@@ -141,8 +141,12 @@ def search_chunks(
     # Add source_type filter only when provided
     if source_type is not None:
         must_filters.append({"key": "source_type", "match": {"value": source_type}})
-    # Add source_id filter only when an explicit set was given (selected_sources scope)
-    if source_ids:
+    # Add source_id filter whenever an explicit set was given (selected_sources
+    # scope) - `is not None`, not truthiness: an explicitly empty list means
+    # "scope to nothing" and must fail CLOSED (filter matches zero points),
+    # not silently fall through to "no filter at all" the way a truthiness
+    # check would.
+    if source_ids is not None:
         must_filters.append({"key": "source_id", "match": {"any": source_ids}})
 
     with _client() as client:
