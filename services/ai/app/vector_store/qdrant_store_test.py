@@ -235,6 +235,29 @@ def test_search_chunks_adds_source_type_to_filter_when_given(monkeypatch):
     assert expected_filter in body["filter"]["must"]
 
 
+def test_search_chunks_adds_source_ids_filter_when_given(monkeypatch):
+    client = _FakeClient(post_responses=[_FakeResponse(200)])
+    client.post_responses[0]._json_data = {"result": []}
+    _patch_client(monkeypatch, client)
+
+    search_chunks([0.1], "owner1", "ws1", None, 5, source_ids=["n1", "d2"])
+
+    body = client.calls[0][2]
+    expected_filter = {"key": "source_id", "match": {"any": ["n1", "d2"]}}
+    assert expected_filter in body["filter"]["must"]
+
+
+def test_search_chunks_omits_source_ids_filter_when_not_given(monkeypatch):
+    client = _FakeClient(post_responses=[_FakeResponse(200)])
+    client.post_responses[0]._json_data = {"result": []}
+    _patch_client(monkeypatch, client)
+
+    search_chunks([0.1], "owner1", "ws1", None, 5)
+
+    body = client.calls[0][2]
+    assert all(f.get("key") != "source_id" for f in body["filter"]["must"])
+
+
 def test_search_chunks_treats_missing_collection_as_no_results(monkeypatch):
     client = _FakeClient(post_responses=[_FakeResponse(404)])
     _patch_client(monkeypatch, client)

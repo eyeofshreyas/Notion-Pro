@@ -130,6 +130,7 @@ def search_chunks(
     workspace_id: str,
     source_type: str | None,
     limit: int,
+    source_ids: list[str] | None = None,
 ) -> list[dict]:
     settings = get_settings()
     # Build the filter with owner_id and workspace_id always present
@@ -140,6 +141,9 @@ def search_chunks(
     # Add source_type filter only when provided
     if source_type is not None:
         must_filters.append({"key": "source_type", "match": {"value": source_type}})
+    # Add source_id filter only when an explicit set was given (selected_sources scope)
+    if source_ids:
+        must_filters.append({"key": "source_id", "match": {"any": source_ids}})
 
     with _client() as client:
         response = client.post(
