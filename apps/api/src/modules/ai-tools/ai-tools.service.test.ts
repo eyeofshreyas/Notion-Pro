@@ -3,13 +3,19 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import {
   resolveSourceForAiTools,
   callAiTool,
+  generateSummary,
+  createSummary,
+  listSummaries,
+  deleteSummary,
   EmptySourceContentError,
   ChatServiceUnavailableError,
+  AiToolRecordNotFoundError,
 } from './ai-tools.service';
 import { Note } from '../notes/note.model';
 import { Document } from '../documents/document.model';
 import { NoteNotFoundError } from '../notes/note.service';
 import { DocumentNotFoundError } from '../documents/document.service';
+import { Summary } from './summary.model';
 
 let mongod: MongoMemoryServer;
 
@@ -26,6 +32,7 @@ afterAll(async () => {
 afterEach(async () => {
   await Note.deleteMany({});
   await Document.deleteMany({});
+  await Summary.deleteMany({});
 });
 
 test("resolveSourceForAiTools returns a note's plainText as content", async () => {
@@ -189,4 +196,131 @@ test('callAiTool throws ChatServiceUnavailableError when fetch itself rejects', 
       { aiServiceUrl: 'http://ai', internalServiceSecret: 's', fetchImpl },
     ),
   ).rejects.toBeInstanceOf(ChatServiceUnavailableError);
+});
+
+test('generateSummary calls the AI service with the resolved source and returns its content', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const fetchImpl = vi
+    .fn()
+    .mockResolvedValue(new Response(JSON.stringify({ content: 'a summary' }), { status: 200 }));
+
+  const result = await generateSummary('u1', 'note', note._id.toString(), {
+    aiServiceUrl: 'http://ai',
+    internalServiceSecret: 's',
+    fetchImpl,
+  });
+
+  expect(result).toEqual({ content: 'a summary' });
+  const body = JSON.parse(fetchImpl.mock.calls[0][1].body as string);
+  expect(body).toEqual({
+    source_type: 'note',
+    owner_id: 'u1',
+    workspace_id: 'ws1',
+    source_id: note._id.toString(),
+    content: 'hello',
+  });
+});
+
+test('generateSummary throws EmptySourceContentError for a blank note without calling the AI service', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: '',
+  });
+  const fetchImpl = vi.fn();
+
+  await expect(
+    generateSummary('u1', 'note', note._id.toString(), {
+      aiServiceUrl: 'http://ai',
+      internalServiceSecret: 's',
+      fetchImpl,
+    }),
+  ).rejects.toBeInstanceOf(EmptySourceContentError);
+  expect(fetchImpl).not.toHaveBeenCalled();
+});
+
+test('createSummary persists a summary for a source the caller owns', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+
+  const saved = await createSummary('u1', 'note', note._id.toString(), 'the summary');
+
+  expect(saved).toMatchObject({
+    sourceType: 'note',
+    sourceId: note._id.toString(),
+    content: 'the summary',
+  });
+});
+
+test('createSummary throws NoteNotFoundError for a source the caller does not own', async () => {
+  const note = await Note.create({
+    ownerId: 'someone-else',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+
+  await expect(
+    createSummary('u1', 'note', note._id.toString(), 'the summary'),
+  ).rejects.toBeInstanceOf(NoteNotFoundError);
+});
+
+test("listSummaries returns only the caller's summaries for that source, newest first", async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const first = await createSummary('u1', 'note', note._id.toString(), 'first');
+  const second = await createSummary('u1', 'note', note._id.toString(), 'second');
+
+  const items = await listSummaries('u1', 'note', note._id.toString());
+
+  expect(items.map((s) => s.id)).toEqual([second.id, first.id]);
+});
+
+test('deleteSummary removes a record the caller owns', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const saved = await createSummary('u1', 'note', note._id.toString(), 'the summary');
+
+  await deleteSummary('u1', saved.id);
+
+  expect(await listSummaries('u1', 'note', note._id.toString())).toEqual([]);
+});
+
+test("deleteSummary throws AiToolRecordNotFoundError for another user's record", async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    title: 'N',
+    content: {},
+    plainText: 'hello',
+  });
+  const saved = await createSummary('u1', 'note', note._id.toString(), 'the summary');
+
+  await expect(deleteSummary('other-user', saved.id)).rejects.toBeInstanceOf(
+    AiToolRecordNotFoundError,
+  );
 });

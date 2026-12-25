@@ -26,7 +26,11 @@ afterEach(async () => {
 
 test('Summary document saves with the shared envelope fields', async () => {
   const doc = await Summary.create({
-    ownerId: 'u1', workspaceId: 'ws1', sourceType: 'note', sourceId: 'n1', content: 'a summary',
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    sourceType: 'note',
+    sourceId: 'n1',
+    content: 'a summary',
   });
   expect(doc.sourceType).toBe('note');
   expect(doc.content).toBe('a summary');
@@ -34,7 +38,10 @@ test('Summary document saves with the shared envelope fields', async () => {
 
 test('FlashcardSet document saves its cards array', async () => {
   const doc = await FlashcardSet.create({
-    ownerId: 'u1', workspaceId: 'ws1', sourceType: 'document', sourceId: 'd1',
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    sourceType: 'document',
+    sourceId: 'd1',
     cards: [{ front: 'Q', back: 'A' }],
   });
   expect(JSON.parse(JSON.stringify(doc.cards))).toEqual([{ front: 'Q', back: 'A' }]);
@@ -42,7 +49,10 @@ test('FlashcardSet document saves its cards array', async () => {
 
 test('Quiz document saves its questions array', async () => {
   const doc = await Quiz.create({
-    ownerId: 'u1', workspaceId: 'ws1', sourceType: 'note', sourceId: 'n1',
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    sourceType: 'note',
+    sourceId: 'n1',
     questions: [{ question: 'Q', answer: 'A' }],
   });
   expect(JSON.parse(JSON.stringify(doc.questions))).toEqual([{ question: 'Q', answer: 'A' }]);
@@ -50,7 +60,10 @@ test('Quiz document saves its questions array', async () => {
 
 test('ConceptList document saves its concepts array', async () => {
   const doc = await ConceptList.create({
-    ownerId: 'u1', workspaceId: 'ws1', sourceType: 'document', sourceId: 'd1',
+    ownerId: 'u1',
+    workspaceId: 'ws1',
+    sourceType: 'document',
+    sourceId: 'd1',
     concepts: [{ term: 'T', explanation: 'E' }],
   });
   expect(JSON.parse(JSON.stringify(doc.concepts))).toEqual([{ term: 'T', explanation: 'E' }]);

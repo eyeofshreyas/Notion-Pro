@@ -1,10 +1,22 @@
+import { Types } from 'mongoose';
 import { getNote } from '../notes/note.service.js';
 import { getDocument } from '../documents/document.service.js';
+import { Summary, type ISummary } from './summary.model.js';
 
 export class EmptySourceContentError extends Error {
   constructor() {
     super('The source has no extractable content');
     this.name = 'EmptySourceContentError';
+  }
+}
+
+// Shared "not found" error for every AI-tool record type (Summary now,
+// FlashcardSet/Quiz/ConceptList in Tasks 11-13) — same shape as
+// NoteNotFoundError, one class instead of one per model.
+export class AiToolRecordNotFoundError extends Error {
+  constructor() {
+    super('Record not found');
+    this.name = 'AiToolRecordNotFoundError';
   }
 }
 
@@ -82,4 +94,85 @@ export async function callAiTool(
     throw new ChatServiceUnavailableError();
   }
   return response.json();
+}
+
+export interface SummaryDTO {
+  id: string;
+  ownerId: string;
+  workspaceId: string;
+  sourceType: 'note' | 'document';
+  sourceId: string;
+  content: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+function toSummaryDTO(doc: ISummary & { _id: Types.ObjectId }): SummaryDTO {
+  return {
+    id: doc._id.toString(),
+    ownerId: doc.ownerId,
+    workspaceId: doc.workspaceId,
+    sourceType: doc.sourceType,
+    sourceId: doc.sourceId,
+    content: doc.content,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}
+
+export async function generateSummary(
+  ownerId: string,
+  sourceType: 'note' | 'document',
+  sourceId: string,
+  deps: { aiServiceUrl: string; internalServiceSecret: string; fetchImpl?: typeof fetch },
+): Promise<{ content: string }> {
+  const { workspaceId, content } = await resolveSourceForAiTools(
+    ownerId,
+    sourceType,
+    sourceId,
+    true,
+  );
+  return callAiTool(
+    'summarize',
+    {
+      source_type: sourceType,
+      owner_id: ownerId,
+      workspace_id: workspaceId,
+      source_id: sourceId,
+      content,
+    },
+    deps,
+  ) as Promise<{ content: string }>;
+}
+
+// requireContent is false here, deliberately: accept only re-verifies the
+// caller owns the source, not that it still has extractable content right
+// now (the source may have been edited blank since the summary was
+// generated) — see resolveSourceForAiTools's doc comment.
+export async function createSummary(
+  ownerId: string,
+  sourceType: 'note' | 'document',
+  sourceId: string,
+  content: string,
+): Promise<SummaryDTO> {
+  const { workspaceId } = await resolveSourceForAiTools(ownerId, sourceType, sourceId, false);
+  const doc = await Summary.create({ ownerId, workspaceId, sourceType, sourceId, content });
+  return toSummaryDTO(doc);
+}
+
+export async function listSummaries(
+  ownerId: string,
+  sourceType: 'note' | 'document',
+  sourceId: string,
+): Promise<SummaryDTO[]> {
+  const docs = await Summary.find({ ownerId, sourceType, sourceId }).sort({ createdAt: -1 });
+  return docs.map(toSummaryDTO);
+}
+
+export async function deleteSummary(ownerId: string, recordId: string): Promise<void> {
+  if (!Types.ObjectId.isValid(recordId)) {
+    throw new AiToolRecordNotFoundError();
+  }
+  const doc = await Summary.findOneAndDelete({ _id: recordId, ownerId });
+  if (!doc) throw new AiToolRecordNotFoundError();
 }
