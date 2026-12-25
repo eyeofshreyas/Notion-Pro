@@ -70,7 +70,7 @@ def test_upsert_chunks_against_a_real_qdrant_round_trips():
     # The actual regression check: the old "<document_id>:<index>" point id
     # raised httpx2.HTTPStatusError (400) against a real server. This must
     # not raise.
-    upsert_chunks(document_id, "owner1", "ws1", "Title", chunks, vectors)
+    upsert_chunks(document_id, "owner1", "ws1", "Title", chunks, vectors, "document")
 
     expected_point_id = str(
         uuid.uuid5(

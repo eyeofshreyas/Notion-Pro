@@ -3,7 +3,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { AppEnv } from '../config/env';
-import { createWorker } from './worker';
+import { createWorker, createNoteWorker } from './worker';
 import { Document } from '../modules/documents/document.model';
 
 vi.mock('bullmq', () => ({
@@ -73,6 +73,33 @@ test('disconnects its own redis connection when the worker closes', () => {
   // BullMQ marks a connection we construct ourselves as "shared" and
   // skips disconnecting it on close — without this listener the process
   // would hang after SIGTERM even though the worker reports closed.
+  const closedCall = vi.mocked(worker.on).mock.calls.find(([event]) => event === 'closed') as
+    [string, () => void] | undefined;
+  closedCall?.[1]();
+
+  expect(redisInstance.disconnect).toHaveBeenCalled();
+});
+
+test('createNoteWorker constructs a BullMQ Worker for the note-ingest queue', () => {
+  createNoteWorker(testEnv);
+
+  expect(Redis).toHaveBeenCalledWith(
+    testEnv.REDIS_URL,
+    expect.objectContaining({ maxRetriesPerRequest: null }),
+  );
+
+  const redisInstance = vi.mocked(Redis).mock.instances[0];
+  expect(Worker).toHaveBeenCalledWith(
+    'note-ingest',
+    expect.any(Function),
+    expect.objectContaining({ connection: redisInstance }),
+  );
+});
+
+test('createNoteWorker disconnects its own redis connection when the worker closes', () => {
+  const worker = createNoteWorker(testEnv);
+  const redisInstance = vi.mocked(Redis).mock.results.at(-1)?.value;
+
   const closedCall = vi.mocked(worker.on).mock.calls.find(([event]) => event === 'closed') as
     [string, () => void] | undefined;
   closedCall?.[1]();

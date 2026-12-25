@@ -219,7 +219,18 @@ test('a successful download saves the blob under the document original filename'
   await userEvent.click(screen.getByRole('button', { name: /download/i }));
 
   await waitFor(() => expect(clickSpy).toHaveBeenCalledOnce());
-  expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+  // `expect.any(Blob)` is unreliable here for the same reason captureBody's
+  // FormData reconstruction above has to work around jsdom/Node cross-realm
+  // mismatches: `response.blob()` returns an instance of whatever Blob class
+  // the active fetch implementation constructs (Node's native Blob, not
+  // necessarily the `Blob` this file's `instanceof` check would resolve to),
+  // and which one wins is Node-version-dependent, not something the code
+  // under test controls. Duck-type on the spec-defined `size`/`type`
+  // properties instead, which exist on any Blob regardless of which realm
+  // constructed it.
+  expect(createObjectURL).toHaveBeenCalledWith(
+    expect.objectContaining({ size: expect.any(Number), type: expect.any(String) }),
+  );
   expect(getDownloadAttribute()).toBe('report.pdf');
   await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url'));
 });

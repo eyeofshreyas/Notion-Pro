@@ -41,4 +41,7 @@ noteSchema.index({ ownerId: 1, workspaceId: 1, updatedAt: -1 });
 // Find children of a note; also supports cycle detection walks.
 noteSchema.index({ ownerId: 1, parentId: 1 });
 
+// Backs full-text search over note content (Phase 5).
+noteSchema.index({ title: 'text', plainText: 'text' });
+
 export const Note = model<INote>('Note', noteSchema);

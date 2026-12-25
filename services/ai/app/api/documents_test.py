@@ -29,7 +29,7 @@ def _no_real_qdrant_or_openai_calls(mocker):
     # embed, upsert) would reach out to a real Qdrant/OpenAI that isn't
     # running in CI. Individual tests override any of these with their own
     # mocker.patch call when they need to assert on call order/arguments.
-    mocker.patch("app.api.documents.delete_document_vectors", return_value=None)
+    mocker.patch("app.api.documents.delete_source_vectors", return_value=None)
     mocker.patch("app.api.documents.upsert_chunks", return_value=None)
     mocker.patch(
         "app.api.documents.embed_texts",
@@ -101,7 +101,7 @@ def test_delete_vectors_endpoint_swallows_delete_failure(mocker):
     # Qdrant or a never-created collection must still look like a
     # successful idempotent delete to the caller.
     mocker.patch(
-        "app.api.documents.delete_document_vectors",
+        "app.api.documents.delete_source_vectors",
         side_effect=RuntimeError("boom"),
     )
     response = client.delete(
@@ -122,7 +122,7 @@ def test_ingest_deletes_existing_vectors_before_upserting_new_ones(mocker):
     # new sequence.
     call_order = []
     mocker.patch(
-        "app.api.documents.delete_document_vectors",
+        "app.api.documents.delete_source_vectors",
         side_effect=lambda *a: call_order.append("delete"),
     )
     mocker.patch(

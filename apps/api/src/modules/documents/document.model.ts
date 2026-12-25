@@ -47,4 +47,8 @@ documentSchema.index({ ownerId: 1, workspaceId: 1, status: 1, _id: -1 });
 // Lookup by owner and workspace (supports list filtering)
 documentSchema.index({ ownerId: 1, workspaceId: 1 });
 
+// Backs full-text search over document titles (Phase 5) — body text isn't
+// stored in Mongo, so title is the only field keyword search can cover.
+documentSchema.index({ title: 'text' });
+
 export const Document = model<IDocument>('Document', documentSchema);

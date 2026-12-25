@@ -2,6 +2,8 @@ import { Types } from 'mongoose';
 import { Note, type INote } from './note.model.js';
 import { extractPlainText } from './note.plaintext.js';
 import { getWorkspace } from '../workspaces/workspace.service.js';
+import { enqueueNoteIngest } from '../../jobs/noteQueue.js';
+import { deleteSourceVectors } from '../../jobs/vectorCleanup.js';
 
 export interface NoteDTO {
   id: string;
@@ -62,6 +64,25 @@ function toDTO(doc: INote & { _id: Types.ObjectId }): NoteDTO {
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
+}
+
+// Log-and-continue: there's no field on Note to record an indexing failure
+// (unlike Document's processingError), so a Redis/AI-service hiccup here
+// must never fail the caller's save/trash/restore.
+function logIndexError(noteId: string, err: unknown): void {
+  const safeError = err instanceof Error ? { message: err.message } : { value: String(err) };
+  console.error('[note index]', noteId, safeError);
+}
+
+// Keeps the AI service's index in sync with a note's content. Non-blank
+// content is (re-)enqueued for ingestion; blank content gets its vectors
+// deleted instead of silently skipped, same as trashing — a note cleared to
+// blank must stop being searchable.
+function indexAfterSave(noteId: string, plainText: string): Promise<void> {
+  if (plainText.trim().length > 0) {
+    return enqueueNoteIngest(noteId).catch((err) => logIndexError(noteId, err));
+  }
+  return deleteSourceVectors(noteId).catch((err) => logIndexError(noteId, err));
 }
 
 // A noteId that isn't even a syntactically valid ObjectId can never match a
@@ -139,6 +160,15 @@ export async function createNote(
     plainText: extractPlainText(content),
     contentVersion: 1,
   });
+
+  // A brand-new note has no prior vectors to delete — unlike indexAfterSave
+  // (used by updateNote/restoreNote, where a clear-to-blank must deindex
+  // genuinely existing vectors), blank content here means no call at all.
+  if (doc.plainText.trim().length > 0) {
+    await enqueueNoteIngest(doc._id.toString()).catch((err) =>
+      logIndexError(doc._id.toString(), err),
+    );
+  }
 
   return toDTO(doc);
 }
@@ -232,7 +262,10 @@ export async function updateNote(
       { $set: set, $inc: { contentVersion: 1 } },
       { returnDocument: 'after' },
     );
-    if (updated) return toDTO(updated);
+    if (updated) {
+      await indexAfterSave(updated._id.toString(), updated.plainText);
+      return toDTO(updated);
+    }
 
     // A null result is ambiguous between "not found/not yours" and "stale
     // version" — re-fetch by {_id, ownerId} alone to tell them apart.
@@ -251,6 +284,14 @@ export async function updateNote(
     { returnDocument: 'after' },
   );
   if (!updated) throw new NoteNotFoundError();
+
+  // A title change alone (no content change) still lands in Qdrant's title
+  // payload — skip indexing only when title didn't actually change
+  // (tags/parentId-only updates don't touch the indexed payload).
+  if (set.title !== undefined) {
+    await indexAfterSave(updated._id.toString(), updated.plainText);
+  }
+
   return toDTO(updated);
 }
 
@@ -269,12 +310,26 @@ async function setStatus(
   return toDTO(doc);
 }
 
-export function trashNote(ownerId: string, noteId: string): Promise<NoteDTO> {
-  return setStatus(ownerId, noteId, 'trashed');
+export async function trashNote(ownerId: string, noteId: string): Promise<NoteDTO> {
+  const note = await setStatus(ownerId, noteId, 'trashed');
+  // Trashing deletes vectors unconditionally, regardless of content — not
+  // via indexAfterSave, which would skip blank notes instead of deindexing
+  // them. A failed direct delete must not leave the trashed note's vectors
+  // live (and searchable) forever: fall back to re-enqueueing the
+  // note-ingest job, which already deletes a trashed note's vectors with
+  // BullMQ's own retry/backoff — routing the retry through a path that
+  // already exists instead of losing the failure entirely.
+  await deleteSourceVectors(note.id).catch((err) => {
+    logIndexError(note.id, err);
+    return enqueueNoteIngest(note.id).catch((enqueueErr) => logIndexError(note.id, enqueueErr));
+  });
+  return note;
 }
 
-export function restoreNote(ownerId: string, noteId: string): Promise<NoteDTO> {
-  return setStatus(ownerId, noteId, 'active');
+export async function restoreNote(ownerId: string, noteId: string): Promise<NoteDTO> {
+  const note = await setStatus(ownerId, noteId, 'active');
+  await indexAfterSave(note.id, note.plainText);
+  return note;
 }
 
 export function archiveNote(ownerId: string, noteId: string): Promise<NoteDTO> {
