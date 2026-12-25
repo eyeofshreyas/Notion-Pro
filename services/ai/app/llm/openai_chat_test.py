@@ -96,7 +96,8 @@ def test_generate_chat_completion_forwards_explicit_max_output_tokens(monkeypatc
     captured = {}
     _patch_post_capturing(monkeypatch, captured)
 
-    generate_chat_completion([{"role": "user", "content": "hi"}], max_output_tokens=1500)
+    messages = [{"role": "user", "content": "hi"}]
+    generate_chat_completion(messages, max_output_tokens=1500)
 
     assert captured["json"]["max_tokens"] == 1500
 
