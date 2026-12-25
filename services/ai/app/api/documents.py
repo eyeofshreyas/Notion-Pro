@@ -6,7 +6,7 @@ from app.core.internal_auth import require_internal_secret
 from app.document_processing.chunking import chunk_text
 from app.document_processing.extraction import ExtractionError, extract_text
 from app.embeddings.openai_provider import embed_texts
-from app.vector_store.qdrant_store import delete_document_vectors, upsert_chunks
+from app.vector_store.qdrant_store import delete_source_vectors, upsert_chunks
 
 router = APIRouter(
     prefix="/internal/documents",
@@ -53,8 +53,8 @@ def ingest_document(
         # calls rather than the whole extract+chunk+embed duration above.
         # A reprocess whose chunk count shrinks still never leaves orphaned
         # Qdrant points behind.
-        delete_document_vectors(document_id)
-        upsert_chunks(document_id, owner_id, workspace_id, title, chunks, vectors)
+        delete_source_vectors(document_id)
+        upsert_chunks(document_id, owner_id, workspace_id, title, chunks, vectors, "document")
     except httpx2.HTTPStatusError as exc:
         status_code = exc.response.status_code
         # Only a status that means "this request's content is the problem"
@@ -81,7 +81,7 @@ def ingest_document(
 @router.delete("/{document_id}/vectors")
 def delete_vectors(document_id: str):
     try:
-        delete_document_vectors(document_id)
+        delete_source_vectors(document_id)
     except Exception:  # noqa: BLE001 - this cleanup endpoint is idempotent
         # by contract (same "never raise, degrade instead" precedent as
         # api/health.py): a document row can be deleted on the Node side

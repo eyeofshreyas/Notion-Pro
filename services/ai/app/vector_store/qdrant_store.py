@@ -30,17 +30,18 @@ def _client() -> httpx2.Client:
 
 
 def upsert_chunks(
-    document_id: str,
+    source_id: str,
     owner_id: str,
     workspace_id: str,
     title: str,
     chunks: list[Chunk],
     vectors: list[list[float]],
+    source_type: str,
 ) -> None:
     settings = get_settings()
     points = []
     for i, chunk in enumerate(chunks):
-        chunk_id = f"{document_id}:{chunk.index}"
+        chunk_id = f"{source_id}:{chunk.index}"
         points.append(
             {
                 "id": str(uuid.uuid5(_POINT_ID_NAMESPACE, chunk_id)),
@@ -48,8 +49,8 @@ def upsert_chunks(
                 "payload": {
                     "owner_id": owner_id,
                     "workspace_id": workspace_id,
-                    "source_type": "document",
-                    "source_id": document_id,
+                    "source_type": source_type,
+                    "source_id": source_id,
                     "chunk_id": chunk_id,
                     "title": title,
                     "page_number": chunk.page_number,
@@ -96,14 +97,14 @@ def upsert_chunks(
             response.raise_for_status()
 
 
-def delete_document_vectors(document_id: str) -> None:
+def delete_source_vectors(source_id: str) -> None:
     settings = get_settings()
     with _client() as client:
         response = client.post(
             f"/collections/{settings.qdrant_collection}/points/delete",
             json={
                 "filter": {
-                    "must": [{"key": "source_id", "match": {"value": document_id}}]
+                    "must": [{"key": "source_id", "match": {"value": source_id}}]
                 }
             },
         )
@@ -113,3 +114,52 @@ def delete_document_vectors(document_id: str) -> None:
             # idempotent delete of zero points is still a successful delete.
             return
         response.raise_for_status()
+
+
+def search_chunks(
+    query_vector: list[float],
+    owner_id: str,
+    workspace_id: str,
+    source_type: str | None,
+    limit: int,
+) -> list[dict]:
+    settings = get_settings()
+    # Build the filter with owner_id and workspace_id always present
+    must_filters = [
+        {"key": "owner_id", "match": {"value": owner_id}},
+        {"key": "workspace_id", "match": {"value": workspace_id}},
+    ]
+    # Add source_type filter only when provided
+    if source_type is not None:
+        must_filters.append({"key": "source_type", "match": {"value": source_type}})
+
+    with _client() as client:
+        response = client.post(
+            f"/collections/{settings.qdrant_collection}/points/search",
+            json={
+                "vector": query_vector,
+                "filter": {"must": must_filters},
+                "limit": limit,
+                "with_payload": True,
+            },
+        )
+        if response.status_code == 404:
+            # Collection hasn't been created yet - nothing to search
+            return []
+        response.raise_for_status()
+
+    # Map results to the expected format
+    result = response.json()
+    hits = []
+    for point in result.get("result", []):
+        payload = point.get("payload", {})
+        hits.append({
+            "source_type": payload.get("source_type"),
+            "source_id": payload.get("source_id"),
+            "chunk_id": payload.get("chunk_id"),
+            "title": payload.get("title"),
+            "page_number": payload.get("page_number"),
+            "content": payload.get("content"),
+            "score": point.get("score"),
+        })
+    return hits

@@ -8,7 +8,8 @@ from app.document_processing.chunking import Chunk
 from app.vector_store.qdrant_store import (
     _BATCH_SIZE,
     _POINT_ID_NAMESPACE,
-    delete_document_vectors,
+    delete_source_vectors,
+    search_chunks,
     upsert_chunks,
 )
 
@@ -26,14 +27,18 @@ def _settings_with_known_config(monkeypatch):
 
 
 class _FakeResponse:
-    def __init__(self, status_code):
+    def __init__(self, status_code, json_data=None):
         self.status_code = status_code
+        self._json_data = json_data if json_data is not None else {}
 
     def raise_for_status(self):
         if self.status_code >= 400:
             raise httpx2.HTTPStatusError(
                 "error", request=None, response=httpx2.Response(self.status_code)
             )
+
+    def json(self):
+        return self._json_data
 
 
 class _FakeClient:
@@ -69,7 +74,7 @@ def test_upsert_chunks_puts_points_with_expected_payload_shape(monkeypatch):
     _patch_client(monkeypatch, client)
     chunks = [Chunk(index=0, page_number=1, content="hello")]
 
-    upsert_chunks("doc1", "owner1", "ws1", "Title", chunks, [[0.1, 0.2]])
+    upsert_chunks("doc1", "owner1", "ws1", "Title", chunks, [[0.1, 0.2]], "document")
 
     method, path, body = client.calls[0]
     assert method == "PUT"
@@ -103,11 +108,11 @@ def test_upsert_chunks_point_id_is_deterministic_across_separate_calls(monkeypat
 
     client_a = _FakeClient(put_responses=[_FakeResponse(200)])
     _patch_client(monkeypatch, client_a)
-    upsert_chunks("doc1", "owner1", "ws1", "Title", chunks, [[0.1, 0.2]])
+    upsert_chunks("doc1", "owner1", "ws1", "Title", chunks, [[0.1, 0.2]], "document")
 
     client_b = _FakeClient(put_responses=[_FakeResponse(200)])
     _patch_client(monkeypatch, client_b)
-    upsert_chunks("doc1", "owner1", "ws1", "Title", chunks, [[0.1, 0.2]])
+    upsert_chunks("doc1", "owner1", "ws1", "Title", chunks, [[0.1, 0.2]], "document")
 
     id_a = client_a.calls[0][2]["points"][0]["id"]
     id_b = client_b.calls[0][2]["points"][0]["id"]
@@ -121,7 +126,7 @@ def test_upsert_chunks_creates_collection_on_404_then_retries(monkeypatch):
     _patch_client(monkeypatch, client)
     chunks = [Chunk(index=0, page_number=None, content="hello")]
 
-    upsert_chunks("doc1", "owner1", "ws1", "Title", chunks, [[0.1]])
+    upsert_chunks("doc1", "owner1", "ws1", "Title", chunks, [[0.1]], "document")
 
     methods_and_paths = [(m, p) for m, p, _ in client.calls]
     assert methods_and_paths == [
@@ -138,7 +143,7 @@ def test_upsert_chunks_raises_on_persistent_failure(monkeypatch):
     _patch_client(monkeypatch, client)
 
     with pytest.raises(httpx2.HTTPStatusError):
-        upsert_chunks("doc1", "owner1", "ws1", "Title", [], [])
+        upsert_chunks("doc1", "owner1", "ws1", "Title", [], [], "document")
 
 
 def test_upsert_chunks_batches_large_point_lists_into_multiple_puts(monkeypatch):
@@ -150,7 +155,7 @@ def test_upsert_chunks_batches_large_point_lists_into_multiple_puts(monkeypatch)
     ]
     vectors = [[0.0] for _ in range(point_count)]
 
-    upsert_chunks("doc1", "owner1", "ws1", "Title", chunks, vectors)
+    upsert_chunks("doc1", "owner1", "ws1", "Title", chunks, vectors, "document")
 
     put_calls = [call for call in client.calls if call[0] == "PUT"]
     assert len(put_calls) == 2
@@ -158,11 +163,11 @@ def test_upsert_chunks_batches_large_point_lists_into_multiple_puts(monkeypatch)
     assert len(put_calls[1][2]["points"]) == 5
 
 
-def test_delete_document_vectors_posts_filter_on_source_id(monkeypatch):
+def test_delete_source_vectors_posts_filter_on_source_id(monkeypatch):
     client = _FakeClient(post_responses=[_FakeResponse(200)])
     _patch_client(monkeypatch, client)
 
-    delete_document_vectors("doc1")
+    delete_source_vectors("doc1")
 
     method, path, body = client.calls[0]
     assert method == "POST"
@@ -172,8 +177,63 @@ def test_delete_document_vectors_posts_filter_on_source_id(monkeypatch):
     }
 
 
-def test_delete_document_vectors_treats_missing_collection_as_noop(monkeypatch):
+def test_delete_source_vectors_treats_missing_collection_as_noop(monkeypatch):
     client = _FakeClient(post_responses=[_FakeResponse(404)])
     _patch_client(monkeypatch, client)
 
-    delete_document_vectors("doc1")  # must not raise
+    delete_source_vectors("doc1")  # must not raise
+
+
+def test_upsert_chunks_stores_the_given_source_type(monkeypatch):
+    client = _FakeClient(put_responses=[_FakeResponse(200)])
+    _patch_client(monkeypatch, client)
+    chunks = [Chunk(index=0, page_number=None, content="hello")]
+
+    upsert_chunks("note1", "owner1", "ws1", "Title", chunks, [[0.1]], "note")
+
+    assert client.calls[0][2]["points"][0]["payload"]["source_type"] == "note"
+
+
+def test_search_chunks_posts_vector_and_ownership_filter(monkeypatch):
+    client = _FakeClient(post_responses=[_FakeResponse(200)])
+    client.post_responses[0]._json_data = {"result": [
+        {"score": 0.9, "payload": {
+            "source_type": "note", "source_id": "n1", "chunk_id": "n1:0",
+            "title": "T", "page_number": None, "content": "hi",
+        }},
+    ]}
+    _patch_client(monkeypatch, client)
+
+    hits = search_chunks([0.1, 0.2], "owner1", "ws1", None, 5)
+
+    method, path, body = client.calls[0]
+    assert method == "POST"
+    assert path == "/collections/knowledge_chunks/points/search"
+    assert body["filter"]["must"] == [
+        {"key": "owner_id", "match": {"value": "owner1"}},
+        {"key": "workspace_id", "match": {"value": "ws1"}},
+    ]
+    assert body["vector"] == [0.1, 0.2]
+    assert body["limit"] == 5
+    assert hits == [{
+        "source_type": "note", "source_id": "n1", "chunk_id": "n1:0",
+        "title": "T", "page_number": None, "content": "hi", "score": 0.9,
+    }]
+
+
+def test_search_chunks_adds_source_type_to_filter_when_given(monkeypatch):
+    client = _FakeClient(post_responses=[_FakeResponse(200)])
+    client.post_responses[0]._json_data = {"result": []}
+    _patch_client(monkeypatch, client)
+
+    search_chunks([0.1], "owner1", "ws1", "document", 5)
+
+    body = client.calls[0][2]
+    assert {"key": "source_type", "match": {"value": "document"}} in body["filter"]["must"]
+
+
+def test_search_chunks_treats_missing_collection_as_no_results(monkeypatch):
+    client = _FakeClient(post_responses=[_FakeResponse(404)])
+    _patch_client(monkeypatch, client)
+
+    assert search_chunks([0.1], "owner1", "ws1", None, 5) == []
