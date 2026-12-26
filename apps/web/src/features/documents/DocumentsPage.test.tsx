@@ -185,6 +185,25 @@ test('renders the Ask AI about this shortcut for a loaded document row', async (
   expect(await screen.findByRole('button', { name: '💬 Ask AI about this' })).toBeInTheDocument();
 });
 
+test('shows an inline error below the button row when starting a conversation fails', async () => {
+  mockFetchSequence([
+    {
+      status: 200,
+      body: { success: true, data: { items: [docDTO({ status: 'completed' })], nextCursor: null } },
+    },
+    { status: 502, body: { success: false, error: { message: 'Bad gateway' } } },
+  ]);
+  renderDocumentsPage();
+
+  const askButton = await screen.findByRole('button', { name: '💬 Ask AI about this' });
+  await userEvent.click(askButton);
+
+  const errorMessage = await screen.findByText('Could not start a conversation. Try again.');
+  // Same below-the-row placement as downloadFailed/deleteError/reprocessError
+  // — not a sibling of the button inside the row's own flex container.
+  expect(askButton.closest('.flex.items-center.gap-2')).not.toContainElement(errorMessage);
+});
+
 test('clicking Download sends an authenticated request to the download URL', async () => {
   stubClientSideSave();
   const fetchSpy = mockFetchSequence([

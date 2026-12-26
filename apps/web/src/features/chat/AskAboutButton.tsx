@@ -5,18 +5,30 @@ import { Button } from '../../components/ui/button';
 // Always a fresh single-source-scoped conversation — no picker, no "add to
 // existing conversation" option. A note/document row just needs the
 // shortest path into a chat about that one source.
+//
+// Renders only the button itself, not an error line — both host files
+// (NoteEditorPage.tsx, DocumentsPage.tsx) already render their own
+// mutation errors as a block-level sibling below their button row, not
+// inside it. An error `<p>` rendered from inside this component would sit
+// as a flex item in that row instead, squeezed next to the other buttons.
+// `onError` lets each host fold this failure into its own existing error
+// block, in the same place and the same text-red-600 convention its other
+// errors already use.
 export function AskAboutButton({
   workspaceId,
   sourceId,
+  onError,
 }: {
   workspaceId: string;
   sourceType: 'note' | 'document';
   sourceId: string;
+  onError: (hasError: boolean) => void;
 }) {
   const navigate = useNavigate();
-  const [createConversation, { isLoading, error }] = useCreateConversationMutation();
+  const [createConversation, { isLoading }] = useCreateConversationMutation();
 
   async function handleClick() {
+    onError(false);
     try {
       const created = await createConversation({
         workspaceId,
@@ -24,22 +36,19 @@ export function AskAboutButton({
       }).unwrap();
       navigate(`/workspaces/${workspaceId}/chat/${created.id}`);
     } catch {
-      // `error` below surfaces the failure.
+      onError(true);
     }
   }
 
   return (
-    <>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={isLoading}
-        onClick={() => void handleClick()}
-      >
-        {isLoading ? 'Starting…' : '💬 Ask AI about this'}
-      </Button>
-      {error && <p className="text-xs text-red-600">Could not start a conversation. Try again.</p>}
-    </>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={isLoading}
+      onClick={() => void handleClick()}
+    >
+      {isLoading ? 'Starting…' : '💬 Ask AI about this'}
+    </Button>
   );
 }

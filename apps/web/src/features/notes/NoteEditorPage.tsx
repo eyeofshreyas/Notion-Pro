@@ -169,6 +169,13 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
     }
   }
 
+  // AskAboutButton owns its own create-conversation mutation and only
+  // reports success/failure back up — `askAboutError` below renders in the
+  // same block as favoriteError/archiveError/trashError, matching their
+  // layout instead of AskAboutButton rendering its own error inline next to
+  // the buttons.
+  const [askAboutError, setAskAboutError] = useState(false);
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-4">
@@ -179,7 +186,12 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
           className="border-none text-2xl font-semibold shadow-none focus-visible:ring-0"
         />
         <div className="flex shrink-0 gap-2">
-          <AskAboutButton workspaceId={workspaceId!} sourceType="note" sourceId={note.id} />
+          <AskAboutButton
+            workspaceId={workspaceId!}
+            sourceType="note"
+            sourceId={note.id}
+            onError={setAskAboutError}
+          />
           <Button
             type="button"
             variant={isFavorite ? 'default' : 'outline'}
@@ -211,6 +223,9 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
         </div>
       </div>
 
+      {askAboutError && (
+        <p className="text-xs text-red-600">Could not start a conversation. Try again.</p>
+      )}
       {favoriteError && (
         <p className="text-xs text-red-600">Could not update favorite. Try again.</p>
       )}

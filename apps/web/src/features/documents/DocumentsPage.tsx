@@ -56,6 +56,12 @@ function DocumentRow({
     useReprocessDocumentMutation();
   const [triggerDownload, { isFetching: isDownloading }] = useLazyDownloadDocumentQuery();
   const [downloadFailed, setDownloadFailed] = useState(false);
+  // AskAboutButton owns its own create-conversation mutation and only
+  // reports success/failure back up — `askAboutFailed` below renders in the
+  // same block as downloadFailed/deleteError/reprocessError, matching their
+  // layout instead of AskAboutButton rendering its own error inline next to
+  // the buttons.
+  const [askAboutFailed, setAskAboutFailed] = useState(false);
 
   async function handleDownload() {
     setDownloadFailed(false);
@@ -96,7 +102,12 @@ function DocumentRow({
           )}
         </div>
         <div className="flex items-center gap-2">
-          <AskAboutButton workspaceId={workspaceId} sourceType="document" sourceId={doc.id} />
+          <AskAboutButton
+            workspaceId={workspaceId}
+            sourceType="document"
+            sourceId={doc.id}
+            onError={setAskAboutFailed}
+          />
           <Button
             variant="outline"
             size="sm"
@@ -123,6 +134,9 @@ function DocumentRow({
           </Button>
         </div>
       </div>
+      {askAboutFailed && (
+        <p className="text-sm text-red-600">Could not start a conversation. Try again.</p>
+      )}
       {downloadFailed && (
         <p className="text-sm text-red-600">Could not download document. Try again.</p>
       )}

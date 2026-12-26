@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 import { Provider } from 'react-redux';
@@ -51,15 +52,30 @@ function ChatThreadRouteTestStub() {
   return <p>conversationId:{conversationId}</p>;
 }
 
+// AskAboutButton renders only the button and reports failure through
+// `onError` — it's the host's job to render the error line wherever its own
+// layout calls for. This harness mirrors exactly how NoteEditorPage.tsx and
+// DocumentsPage.tsx wire it up (local `useState` + the same
+// text-red-600 convention), so the tests below exercise the real contract
+// instead of a feature AskAboutButton no longer owns.
+function Harness() {
+  const [hasError, setHasError] = useState(false);
+  return (
+    <>
+      <AskAboutButton workspaceId="w1" sourceType="note" sourceId="n1" onError={setHasError} />
+      {hasError && (
+        <p className="text-xs text-red-600">Could not start a conversation. Try again.</p>
+      )}
+    </>
+  );
+}
+
 function renderButton() {
   render(
     <Provider store={buildStore()}>
       <MemoryRouter initialEntries={['/workspaces/w1/notes/n1']}>
         <Routes>
-          <Route
-            path="/workspaces/:workspaceId/notes/:noteId"
-            element={<AskAboutButton workspaceId="w1" sourceType="note" sourceId="n1" />}
-          />
+          <Route path="/workspaces/:workspaceId/notes/:noteId" element={<Harness />} />
           <Route
             path="/workspaces/:workspaceId/chat/:conversationId"
             element={<ChatThreadRouteTestStub />}
