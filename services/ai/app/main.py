@@ -4,6 +4,9 @@ from fastapi import FastAPI
 
 from app.api import chat, documents, health, learning, notes, search
 from app.core.config import get_settings
+from app.core.logging import configure_logging
+
+configure_logging(get_settings().log_level)
 
 
 @asynccontextmanager
