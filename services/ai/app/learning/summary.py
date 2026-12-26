@@ -1,6 +1,7 @@
 import json
 
 from app.learning.content import assemble_content
+from app.learning.parsing import parse_tool_response
 from app.llm.openai_chat import generate_chat_completion
 
 _SYSTEM_PROMPT = (
@@ -36,18 +37,12 @@ def generate_summary(
 
     raw = generate_chat_completion(messages)
 
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise ValueError("Unparseable summary response") from exc
-
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("content"), str):
-        raise ValueError("Unparseable summary response")
+    content = parse_tool_response(raw, "content", str, "summary")
 
     # An empty (or whitespace-only) "content" is a successful parse but a
     # useless generation - the Express accept endpoint rejects blank content,
     # so letting it through here would be a dead end for the client.
-    if not parsed["content"].strip():
+    if not content.strip():
         raise ValueError("Unparseable summary response")
 
-    return {"content": parsed["content"]}
+    return {"content": content}

@@ -1,10 +1,8 @@
 import json
-import logging
 
 from app.learning.content import assemble_content
+from app.learning.parsing import keep_valid_items, parse_tool_response
 from app.llm.openai_chat import generate_chat_completion
-
-logger = logging.getLogger(__name__)
 
 _MAX_QUESTIONS = 10
 
@@ -17,34 +15,6 @@ _SYSTEM_PROMPT = (
     "Respond ONLY as JSON matching this shape: "
     '{"questions": [{"question": string, "answer": string}]}.'
 )
-
-
-def _is_valid_question(item: object) -> bool:
-    return (
-        isinstance(item, dict)
-        and isinstance(item.get("question"), str)
-        and bool(item.get("question"))
-        and isinstance(item.get("answer"), str)
-        and bool(item.get("answer"))
-    )
-
-
-def _valid_questions(raw_questions: list) -> list[dict]:
-    valid = [
-        {"question": item["question"], "answer": item["answer"]}
-        for item in raw_questions
-        if _is_valid_question(item)
-    ]
-    kept = valid[:_MAX_QUESTIONS]
-    dropped = len(raw_questions) - len(kept)
-    if dropped:
-        logger.warning(
-            "Dropped %d quiz question item(s) (malformed or over the %d-question cap) "
-            "from chat completion response",
-            dropped,
-            _MAX_QUESTIONS,
-        )
-    return kept
 
 
 def generate_quiz(
@@ -74,12 +44,8 @@ def generate_quiz(
 
     raw = generate_chat_completion(messages)
 
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise ValueError("Unparseable quiz response") from exc
-
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("questions"), list):
-        raise ValueError("Unparseable quiz response")
-
-    return {"questions": _valid_questions(parsed["questions"])}
+    raw_questions = parse_tool_response(raw, "questions", list, "quiz")
+    questions = keep_valid_items(
+        raw_questions, ("question", "answer"), _MAX_QUESTIONS, "quiz question"
+    )
+    return {"questions": questions}
