@@ -142,3 +142,54 @@ test('deleteOwnAccount never touches another user\'s workspace', async () => {
   expect(await Workspace.findById(otherWs._id)).not.toBeNull();
   expect(await User.findById(userB.id)).not.toBeNull();
 });
+
+// Guards against a narrow race: deleteOwnAccount's workspace-cascade loop
+// can run for a while, and another of the account's own active sessions
+// could hit /auth/refresh mid-cascade and mint a brand-new, unrevoked
+// session row. A single revocation sweep placed only after the cascade
+// would still catch that (it runs later), but one placed only *before* the
+// cascade would miss it entirely. This proves both sweeps actually run —
+// one before the cascade starts, one right before the user row is deleted —
+// by having the *first* sweep itself spawn a new session (simulating a
+// refresh landing in the gap right after it) and confirming the *second*
+// sweep still revokes it.
+test('deleteOwnAccount revokes a session minted mid-cascade, after the first sweep', async () => {
+  const { user } = await register({ name: 'A', email: 'race@x.com', password: 'right-password' });
+  await Workspace.create({ ownerId: user.id, name: 'WS' });
+  const userObjectId = new Types.ObjectId(user.id);
+
+  await Session.create({
+    userId: userObjectId, familyId: new Types.ObjectId(),
+    refreshTokenHash: 'pre-existing', revoked: false, expiresAt: new Date(Date.now() + 1000),
+  });
+
+  let raceSessionId: Types.ObjectId | undefined;
+  const originalUpdateMany = Session.updateMany.bind(Session);
+  const updateManySpy = vi
+    .spyOn(Session, 'updateMany')
+    .mockImplementationOnce((async (...args: Parameters<typeof Session.updateMany>) => {
+      const result = await originalUpdateMany(...args);
+      // Simulate a concurrent /auth/refresh minting a session row in the
+      // instant right after this first sweep commits.
+      const raceSession = await Session.create({
+        userId: userObjectId, familyId: new Types.ObjectId(),
+        refreshTokenHash: 'race-session', revoked: false, expiresAt: new Date(Date.now() + 1000),
+      });
+      raceSessionId = raceSession._id;
+      return result;
+    }) as typeof Session.updateMany);
+
+  await deleteOwnAccount(user.id, 'right-password', { storage: new InMemoryFileStorage() });
+
+  // Both sweeps ran: the first (mocked, pre-cascade) and the second
+  // (real, post-cascade, pre-delete). Assert before restoring — mockRestore
+  // clears recorded call history.
+  expect(updateManySpy).toHaveBeenCalledTimes(2);
+  updateManySpy.mockRestore();
+
+  expect(raceSessionId).toBeDefined();
+  const raceSession = await Session.findById(raceSessionId!);
+  expect(raceSession).not.toBeNull();
+  expect(raceSession!.revoked).toBe(true);
+  expect(await Session.countDocuments({ userId: userObjectId, revoked: false })).toBe(0);
+});

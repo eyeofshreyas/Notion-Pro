@@ -197,16 +197,30 @@ export async function deleteOwnAccount(
     throw new InvalidCredentialsError();
   }
 
+  // Session.userId is a typed ObjectId field (session.model.ts), not a plain
+  // string like Workspace's — casting userId to ObjectId here is correct and
+  // required for the query to match, unlike the workspaceId case that bit
+  // deleteWorkspace/forceDeleteWorkspace.
+  const userObjectId = new Types.ObjectId(userId);
+
+  // Revoke sessions now, before the (potentially slow) workspace cascade
+  // below — otherwise another of this account's own active sessions could
+  // call /auth/refresh mid-cascade and mint a brand-new, unrevoked session
+  // row that the single sweep used to run only after the loop. Sweeping
+  // here first shrinks that race window from "the whole cascade" to just
+  // the gap between this call and the second sweep below.
+  await Session.updateMany({ userId: userObjectId }, { revoked: true });
+
   const workspaces = await Workspace.find({ ownerId: userId }).select('_id');
   for (const ws of workspaces) {
     await forceDeleteWorkspace(userId, ws._id.toString(), deps);
   }
 
-  // Session.userId is a typed ObjectId field (session.model.ts), not a plain
-  // string like Workspace's — casting userId to ObjectId here is correct and
-  // required for the query to match, unlike the workspaceId case that bit
-  // deleteWorkspace/forceDeleteWorkspace.
-  await Session.updateMany({ userId: new Types.ObjectId(userId) }, { revoked: true });
+  // Sweep again immediately before deleting the user row, to catch any
+  // session created in the narrow remaining window between the first sweep
+  // and here (e.g. a refresh that started just before it and committed just
+  // after).
+  await Session.updateMany({ userId: userObjectId }, { revoked: true });
 
   await User.findByIdAndDelete(userId);
 }
