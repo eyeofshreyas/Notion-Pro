@@ -11,6 +11,7 @@ import { noteRouter } from './modules/notes/note.routes.js';
 import { buildDocumentRouter } from './modules/documents/document.routes.js';
 import { buildSearchRouter } from './modules/search/search.routes.js';
 import { buildConversationRouter } from './modules/conversations/conversation.routes.js';
+import { buildAiToolsRouter } from './modules/ai-tools/ai-tools.routes.js';
 import { fail } from './lib/apiResponse.js';
 
 export function createServer(env: AppEnv, checks: HealthCheck[]): Express {
@@ -29,6 +30,7 @@ export function createServer(env: AppEnv, checks: HealthCheck[]): Express {
   app.use('/api/v1/documents', buildDocumentRouter(env));
   app.use('/api/v1/search', buildSearchRouter(env));
   app.use('/api/v1/conversations', buildConversationRouter(env));
+  app.use('/api/v1/ai', buildAiToolsRouter(env));
 
   // Terminal error handler: every route handler calls next(err) for an
   // unanticipated error (anything not already mapped to a specific status
