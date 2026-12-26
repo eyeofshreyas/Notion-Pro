@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Outlet, Route, Routes, useParams } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import { ConversationList } from './ConversationList';
@@ -240,12 +240,13 @@ test('deleting the conversation currently open in the thread navigates back to t
 
   render(
     <Provider store={buildStore()}>
-      <MemoryRouter initialEntries={['/chat/c1']}>
+      <MemoryRouter initialEntries={['/workspaces/w1/chat/c1']}>
         <Routes>
-          <Route path="chat" element={<Outlet />}>
-            <Route index element={<p>chat index</p>} />
-            <Route path=":conversationId" element={<ConversationList workspaceId="w1" />} />
-          </Route>
+          <Route path="/workspaces/:workspaceId/chat" element={<p>chat index</p>} />
+          <Route
+            path="/workspaces/:workspaceId/chat/:conversationId"
+            element={<ConversationList workspaceId="w1" />}
+          />
         </Routes>
       </MemoryRouter>
     </Provider>,

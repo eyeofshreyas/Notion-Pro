@@ -76,11 +76,13 @@ export function ConversationList({ workspaceId }: { workspaceId: string }) {
   async function handleDeleted(deletedId: string) {
     await refetch();
     if (deletedId === conversationId) {
-      // Route-relative, not a hardcoded `/workspaces/${workspaceId}/chat`
-      // string: ConversationList is mounted at the thread route (a child of
-      // the chat index route), so navigating up one level always lands on
-      // that index regardless of where the chat routes are actually nested.
-      navigate('..', { relative: 'route' });
+      // Absolute, built from the `workspaceId` prop rather than a
+      // route-relative `navigate('..')`: ConversationList is rendered by
+      // ChatLayout (Task 3), which is itself the element for the parent
+      // `chat` route, not for the `:conversationId` child route — a
+      // route-relative navigate from here would resolve one level too far
+      // up (to the bare workspace page), not to the chat index.
+      navigate(`/workspaces/${workspaceId}/chat`);
     }
   }
 
