@@ -490,11 +490,11 @@ test('generateQuiz calls the AI service with the resolved source and returns its
     content: {},
     plainText: 'hello',
   });
-  const fetchImpl = vi
-    .fn()
-    .mockResolvedValue(
-      new Response(JSON.stringify({ questions: [{ question: 'Q', answer: 'A' }] }), { status: 200 }),
-    );
+  const fetchImpl = vi.fn().mockResolvedValue(
+    new Response(JSON.stringify({ questions: [{ question: 'Q', answer: 'A' }] }), {
+      status: 200,
+    }),
+  );
 
   const result = await generateQuiz('u1', 'note', note._id.toString(), {
     aiServiceUrl: 'http://ai',
@@ -629,11 +629,11 @@ test('generateConcepts calls the AI service with the resolved source and returns
     content: {},
     plainText: 'hello',
   });
-  const fetchImpl = vi
-    .fn()
-    .mockResolvedValue(
-      new Response(JSON.stringify({ concepts: [{ term: 'T', explanation: 'E' }] }), { status: 200 }),
-    );
+  const fetchImpl = vi.fn().mockResolvedValue(
+    new Response(JSON.stringify({ concepts: [{ term: 'T', explanation: 'E' }] }), {
+      status: 200,
+    }),
+  );
 
   const result = await generateConcepts('u1', 'note', note._id.toString(), {
     aiServiceUrl: 'http://ai',

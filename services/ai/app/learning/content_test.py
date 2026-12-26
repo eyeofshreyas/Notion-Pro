@@ -11,7 +11,7 @@ def test_assemble_content_truncates_given_note_content_to_budget(mocker):
     assert result == "a" * 10
 
 
-def test_assemble_content_fetches_and_orders_document_chunks_when_content_is_none(mocker):
+def test_assemble_content_fetches_and_orders_document_chunks_when_no_content(mocker):
     chunks = [
         {"content": "first", "chunk_index": 0},
         {"content": "second", "chunk_index": 1},

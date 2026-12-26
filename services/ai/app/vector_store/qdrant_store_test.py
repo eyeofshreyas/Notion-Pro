@@ -285,7 +285,9 @@ def test_search_chunks_treats_missing_collection_as_no_results(monkeypatch):
 
 
 def test_get_chunks_by_source_posts_scroll_with_ownership_filter(monkeypatch):
-    client = _FakeClient(post_responses=[_FakeResponse(200, {"result": {"points": []}})])
+    client = _FakeClient(
+        post_responses=[_FakeResponse(200, {"result": {"points": []}})]
+    )
     _patch_client(monkeypatch, client)
 
     get_chunks_by_source("doc1", "owner1", "ws1")
@@ -301,14 +303,29 @@ def test_get_chunks_by_source_posts_scroll_with_ownership_filter(monkeypatch):
 
 def test_get_chunks_by_source_sorts_out_of_order_points_by_chunk_index(monkeypatch):
     points = [
-        {"payload": {"source_type": "document", "source_id": "doc1", "chunk_id": "doc1:2",
-                      "title": "T", "page_number": None, "chunk_index": 2, "content": "third"}},
-        {"payload": {"source_type": "document", "source_id": "doc1", "chunk_id": "doc1:0",
-                      "title": "T", "page_number": None, "chunk_index": 0, "content": "first"}},
-        {"payload": {"source_type": "document", "source_id": "doc1", "chunk_id": "doc1:1",
-                      "title": "T", "page_number": None, "chunk_index": 1, "content": "second"}},
+        {
+            "payload": {
+                "source_type": "document", "source_id": "doc1", "chunk_id": "doc1:2",
+                "title": "T", "page_number": None, "chunk_index": 2, "content": "third",
+            }
+        },
+        {
+            "payload": {
+                "source_type": "document", "source_id": "doc1", "chunk_id": "doc1:0",
+                "title": "T", "page_number": None, "chunk_index": 0, "content": "first",
+            }
+        },
+        {
+            "payload": {
+                "source_type": "document", "source_id": "doc1", "chunk_id": "doc1:1",
+                "title": "T", "page_number": None, "chunk_index": 1,
+                "content": "second",
+            }
+        },
     ]
-    client = _FakeClient(post_responses=[_FakeResponse(200, {"result": {"points": points}})])
+    client = _FakeClient(
+        post_responses=[_FakeResponse(200, {"result": {"points": points}})]
+    )
     _patch_client(monkeypatch, client)
 
     hits = get_chunks_by_source("doc1", "owner1", "ws1")
