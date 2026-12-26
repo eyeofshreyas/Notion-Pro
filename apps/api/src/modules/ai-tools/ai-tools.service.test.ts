@@ -216,6 +216,18 @@ test('callAiTool throws ChatServiceUnavailableError when fetch itself rejects', 
   ).rejects.toBeInstanceOf(ChatServiceUnavailableError);
 });
 
+test('callAiTool throws ChatServiceUnavailableError on a 200 with a non-JSON body', async () => {
+  const fetchImpl = vi.fn().mockResolvedValue(new Response('not json', { status: 200 }));
+
+  await expect(
+    callAiTool(
+      'summarize',
+      {},
+      { aiServiceUrl: 'http://ai', internalServiceSecret: 's', fetchImpl },
+    ),
+  ).rejects.toBeInstanceOf(ChatServiceUnavailableError);
+});
+
 test('generateSummary calls the AI service with the resolved source and returns its content', async () => {
   const note = await Note.create({
     ownerId: 'u1',

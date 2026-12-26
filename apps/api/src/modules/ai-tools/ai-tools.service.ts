@@ -96,7 +96,15 @@ export async function callAiTool(
   if (!response.ok) {
     throw new ChatServiceUnavailableError();
   }
-  return response.json();
+  // A 200 with a body that isn't valid JSON (proxy error page, empty body,
+  // truncated response) is the same failure class as a non-2xx response -
+  // it must be caught here, not left to reject uncaught out of
+  // response.json() as a raw SyntaxError further up the call stack.
+  try {
+    return await response.json();
+  } catch {
+    throw new ChatServiceUnavailableError();
+  }
 }
 
 export interface SummaryDTO {
