@@ -10,6 +10,7 @@ import {
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
+import { AskAboutButton } from '../chat/AskAboutButton';
 
 // Saves a blob fetched via RTK Query client-side, under the document's real
 // filename, without ever navigating the browser away from the page (which
@@ -40,13 +41,27 @@ function statusText(doc: DocumentDTO): string {
 // per-row pattern WorkspacesPage.tsx/TrashView.tsx already use — so
 // isLoading/error is naturally scoped to that one row instead of a
 // hand-rolled "which id is busy" tracker.
-function DocumentRow({ doc, onChanged }: { doc: DocumentDTO; onChanged: () => Promise<unknown> }) {
+function DocumentRow({
+  doc,
+  workspaceId,
+  onChanged,
+}: {
+  doc: DocumentDTO;
+  workspaceId: string;
+  onChanged: () => Promise<unknown>;
+}) {
   const [deleteDocument, { isLoading: isDeleting, error: deleteError }] =
     useDeleteDocumentMutation();
   const [reprocessDocument, { isLoading: isReprocessing, error: reprocessError }] =
     useReprocessDocumentMutation();
   const [triggerDownload, { isFetching: isDownloading }] = useLazyDownloadDocumentQuery();
   const [downloadFailed, setDownloadFailed] = useState(false);
+  // AskAboutButton owns its own create-conversation mutation and only
+  // reports success/failure back up — `askAboutFailed` below renders in the
+  // same block as downloadFailed/deleteError/reprocessError, matching their
+  // layout instead of AskAboutButton rendering its own error inline next to
+  // the buttons.
+  const [askAboutFailed, setAskAboutFailed] = useState(false);
 
   async function handleDownload() {
     setDownloadFailed(false);
@@ -87,6 +102,12 @@ function DocumentRow({ doc, onChanged }: { doc: DocumentDTO; onChanged: () => Pr
           )}
         </div>
         <div className="flex items-center gap-2">
+          <AskAboutButton
+            workspaceId={workspaceId}
+            sourceType="document"
+            sourceId={doc.id}
+            onError={setAskAboutFailed}
+          />
           <Button
             variant="outline"
             size="sm"
@@ -113,6 +134,9 @@ function DocumentRow({ doc, onChanged }: { doc: DocumentDTO; onChanged: () => Pr
           </Button>
         </div>
       </div>
+      {askAboutFailed && (
+        <p className="text-sm text-red-600">Could not start a conversation. Try again.</p>
+      )}
       {downloadFailed && (
         <p className="text-sm text-red-600">Could not download document. Try again.</p>
       )}
@@ -212,7 +236,7 @@ export function DocumentsPage({ workspaceId }: { workspaceId: string }) {
 
       <ul className="flex flex-col gap-3">
         {data?.items.map((doc) => (
-          <DocumentRow key={doc.id} doc={doc} onChanged={refetch} />
+          <DocumentRow key={doc.id} doc={doc} workspaceId={workspaceId} onChanged={refetch} />
         ))}
       </ul>
     </div>

@@ -288,6 +288,78 @@ test('adds and removes a tag, calling updateNote with the tags field', async () 
   expect(patchBodies[1]).toEqual({ tags: [] });
 });
 
+test('renders the Ask AI about this shortcut for the loaded note', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? 'GET')
+      ).toUpperCase();
+
+      if (url.includes('/notes/note-1') && method === 'GET') {
+        return jsonResponse(200, { success: true, data: note() });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  render(
+    <Provider store={buildStore()}>
+      <MemoryRouter initialEntries={['/workspaces/workspace-1/notes/note-1']}>
+        <Routes>
+          <Route path="/workspaces/:workspaceId/notes/:noteId" element={<NoteEditorPage />} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  expect(await screen.findByRole('button', { name: '💬 Ask AI about this' })).toBeInTheDocument();
+});
+
+test('shows an inline error below the button row when starting a conversation fails, without navigating', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? 'GET')
+      ).toUpperCase();
+
+      if (url.includes('/notes/note-1') && method === 'GET') {
+        return jsonResponse(200, { success: true, data: note() });
+      }
+      if (url.includes('/conversations') && method === 'POST') {
+        return jsonResponse(502, { success: false, error: { message: 'Bad gateway' } });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  render(
+    <Provider store={buildStore()}>
+      <MemoryRouter initialEntries={['/workspaces/workspace-1/notes/note-1']}>
+        <Routes>
+          <Route path="/workspaces/:workspaceId/notes/:noteId" element={<NoteEditorPage />} />
+          <Route
+            path="/workspaces/:workspaceId/chat/:conversationId"
+            element={<p>chat thread</p>}
+          />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  const askButton = await screen.findByRole('button', { name: '💬 Ask AI about this' });
+  fireEvent.click(askButton);
+
+  const errorMessage = await screen.findByText('Could not start a conversation. Try again.');
+  // Same below-the-row placement as favoriteError/archiveError/trashError —
+  // not a sibling of the button inside the button row's own flex container.
+  expect(askButton.closest('.flex.shrink-0.gap-2')).not.toContainElement(errorMessage);
+  expect(screen.queryByText('chat thread')).not.toBeInTheDocument();
+});
+
 test('toggles the favorite star and reflects the saved state', async () => {
   vi.stubGlobal(
     'fetch',

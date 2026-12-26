@@ -9,6 +9,8 @@ import { NotesLayout } from './features/notes/NotesLayout';
 import { NoteEditorPage } from './features/notes/NoteEditorPage';
 import { TrashView } from './features/notes/TrashView';
 import { DocumentsPage } from './features/documents/DocumentsPage';
+import { ChatLayout } from './features/chat/ChatLayout';
+import { ChatThreadPage } from './features/chat/ChatThreadPage';
 import { useGetMeQuery } from './services/authApi';
 import { selectAccessToken } from './store/authSlice';
 
@@ -20,6 +22,27 @@ function DocumentsRoute() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   if (!workspaceId) return null;
   return <DocumentsPage workspaceId={workspaceId} />;
+}
+
+// Same bridge as DocumentsRoute, for the `chat/:conversationId` leaf route.
+// The `key` forces a full remount of ChatThreadPage on every conversation
+// switch — it guards ChatThreadPage's own local send state (`pending`/
+// `error`), which otherwise would carry an in-flight or failed send from the
+// previous conversation straight into the new one's view (same class of bug
+// NoteEditorPage.tsx's `key={note.id}` already guards against).
+function ChatThreadRoute() {
+  const { workspaceId, conversationId } = useParams<{
+    workspaceId: string;
+    conversationId: string;
+  }>();
+  if (!workspaceId || !conversationId) return null;
+  return (
+    <ChatThreadPage
+      key={conversationId}
+      workspaceId={workspaceId}
+      conversationId={conversationId}
+    />
+  );
 }
 
 const PUBLIC_PATHS = ['/login', '/register'];
@@ -93,6 +116,15 @@ function App() {
         <Route path="notes/:noteId" element={<NoteEditorPage />} />
         <Route path="trash" element={<TrashView />} />
         <Route path="documents" element={<DocumentsRoute />} />
+        <Route path="chat" element={<ChatLayout />}>
+          <Route
+            index
+            element={
+              <p className="text-text-muted">Select or start a conversation to get going.</p>
+            }
+          />
+          <Route path=":conversationId" element={<ChatThreadRoute />} />
+        </Route>
       </Route>
     </Routes>
   );
