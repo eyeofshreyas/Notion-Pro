@@ -45,14 +45,20 @@ Compose stack's `mongo` and `qdrant` services need to be up, and they read
 docker compose up -d mongo qdrant
 export $(grep -v '^#' .env | xargs -d '\n')
 export QDRANT_URL=http://localhost:6333   # .env's QDRANT_URL is the in-network "http://qdrant:6333"; running the script from the host needs the published port instead
-./scripts/backup.sh                       # writes to backups/<timestamp>/
+./scripts/backup.sh                       # writes to $HOME/notion-pro-backups/<timestamp>/
 ```
 
 Pass an explicit output directory as `$1` to override the default
-(`backups/$(date +%Y%m%dT%H%M%S)`). Keep it under the repo root — the
-uploads step of a later restore runs inside a throwaway container that only
-has the repo mounted (see below), so a backup directory outside the repo
-can't be restored.
+(`$HOME/notion-pro-backups/$(date +%Y%m%dT%H%M%S)`). The default is
+deliberately outside the repo: the repo root is bind-mounted into the `web`
+container and served by Vite's dev server, which in an npm-workspaces
+monorepo commonly treats the whole workspace root as servable, and a backup
+archive contains a raw Mongo dump (password hashes, full note/document
+content) — not something that should sit anywhere a dev server could
+potentially serve it. `backup.sh` also runs under `umask 077` and
+`chmod 700`s the output directory, so the archives are only readable by
+whoever ran the script. (Encrypting them at rest is a deployment-time
+concern for a later phase, not implemented here.)
 
 ## Restore procedure
 
@@ -65,12 +71,17 @@ can't be restored.
    and `QDRANT_URL=http://localhost:6333` if running from the host).
 3. Run the restore:
    ```bash
-   ./scripts/restore.sh backups/<timestamp>
+   ./scripts/restore.sh "$HOME/notion-pro-backups/<timestamp>"
    ```
-   This `mongorestore --drop`s every collection in the archive back into
-   Mongo, uploads the Qdrant snapshot and recovers `knowledge_chunks` from
-   it (also a full replace of that collection), and re-extracts
-   `uploads.tar.gz` into `apps/api/data/uploads`.
+   `restore.sh` first validates the backup dir (exists, and all three of
+   `mongo.archive.gz`/`qdrant-snapshot.snapshot`/`uploads.tar.gz` are
+   present) *before* touching Mongo or Qdrant at all — a restore from a
+   bad path should fail outright, not partially roll back some systems and
+   leave others untouched. Once validated, it `mongorestore --drop`s every
+   collection in the archive back into Mongo, uploads the Qdrant snapshot
+   and recovers `knowledge_chunks` from it (also a full replace of that
+   collection), and re-extracts `uploads.tar.gz` into
+   `apps/api/data/uploads`.
 4. Start the stack back up:
    ```bash
    docker compose start api worker ai
@@ -84,13 +95,19 @@ owned by root. A non-root host user can read them (`tar -czf` during
 backup only needs read+execute on the directory) but can't delete or
 overwrite them, so a plain host-side `rm -rf`/`tar -xzf` fails with
 `Permission denied`. `restore.sh` instead runs the extraction with
-`docker compose run --rm --no-deps api sh -c '...'` — a throwaway container
-sharing the same bind mount, running as root, which can actually overwrite
-those files. That's also why the backup directory has to live inside the
-repo: that's the only part of the filesystem the `api` service has mounted
-(`.:/app`).
+`docker compose run --rm --no-deps -v "$ABS_BACKUP_DIR:/backup:ro" api
+sh -c '...'` — a throwaway container running as root, with the actual
+backup directory bind-mounted explicitly (rather than relying on the
+repo's own `.:/app` mount), so this works for a backup dir anywhere on the
+host — including the default location outside the repo.
 
 ## End-to-end verification (what was actually run)
+
+Two rounds of real verification: the original one below (first version of
+the scripts, backups defaulting under the repo), and a second round after
+the security/review fixes (out-of-repo default, bind-mounted uploads
+restore, umask/chmod, and the ordering fix) — see "Re-verification after
+the security fixes" further down for that one.
 
 Verified against the real local stack on 2026-12-26, using a note (not a
 document upload, which needs a working OpenAI key to ingest) as test data:
@@ -192,3 +209,113 @@ workspace+note through the running API is the user's own account deletion
 `forceDeleteWorkspace`. That's what this verification used; it's a more
 realistic simulation of data loss than directly dropping collections in
 Mongo would have been, and it's exactly the kind of thing backups are for.
+
+## Re-verification after the security fixes
+
+Re-ran end-to-end against the real local stack on 2026-12-26 after three
+fixes: moving validation in `restore.sh` to the top (before anything
+touches Mongo/Qdrant), defaulting `backup.sh`'s output outside the repo,
+and bind-mounting the actual backup dir into the uploads-restore container
+instead of assuming it's reachable through the repo's own mount.
+
+```bash
+docker compose up -d mongo mongo-init redis qdrant api
+
+# fresh test user/workspace/note
+curl -s -X POST http://localhost:4000/api/v1/auth/register -H 'Content-Type: application/json' \
+  -d '{"name":"Backup Test 2","email":"backup-test-2@example.com","password":"correcthorse123"}'
+curl -s -X POST http://localhost:4000/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"backup-test-2@example.com","password":"correcthorse123"}'
+# -> user id 6b2fd8b72fca9f5925854523, accessToken eyJhbGci...
+
+curl -s -X POST http://localhost:4000/api/v1/workspaces -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Phase 8 Verify-2 Workspace","description":"re-verification after security fixes"}'
+# -> workspace id 6b2fd8c32fca9f5925854526
+
+curl -s -X POST http://localhost:4000/api/v1/notes -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"workspaceId":"6b2fd8c32fca9f5925854526","title":"Re-verify note","content":{"type":"doc","text":"second round-trip after the security fixes"}}'
+# -> note id 6b2fd8c82fca9f5925854527
+
+# backup using the new default (no $1 given)
+export $(grep -v '^#' .env | xargs -d '\n')
+export QDRANT_URL=http://localhost:6333
+./scripts/backup.sh
+# Backing up Mongo... / Qdrant... / uploads...
+# Backup written to /home/shreyas/notion-pro-backups/20261226T204009
+
+$ ls -la "$HOME/notion-pro-backups/20261226T204009" && stat -c '%a %U' "$HOME/notion-pro-backups/20261226T204009"
+drwx------ shreyas shreyas ... .
+-rw------- ... mongo.archive.gz
+-rw------- ... qdrant-snapshot.snapshot
+-rw------- ... uploads.tar.gz
+700 shreyas
+# files are 600, directory is 700 - confirms umask 077 + chmod 700
+
+# failure-path test 1: nonexistent path
+$ ./scripts/restore.sh /tmp/this-path-does-not-exist-at-all; echo "exit code: $?"
+Backup directory '/tmp/this-path-does-not-exist-at-all' does not exist
+exit code: 1
+
+# failure-path test 2: dir exists but is missing expected files
+$ mkdir -p /tmp/phase8-bogus-backup && touch /tmp/phase8-bogus-backup/mongo.archive.gz
+$ ./scripts/restore.sh /tmp/phase8-bogus-backup; echo "exit code: $?"
+Backup directory '/tmp/phase8-bogus-backup' is missing qdrant-snapshot.snapshot - refusing to restore from a partial backup
+exit code: 1
+
+# confirmed neither failed attempt touched live data: workspace's updatedAt
+# and Qdrant's point count are unchanged from before either attempt
+$ curl -s http://localhost:4000/api/v1/workspaces/6b2fd8c32fca9f5925854526 -H "Authorization: Bearer $ACCESS_TOKEN"
+{"success":true,"data":{"id":"6b2fd8c32fca9f5925854526", ..., "updatedAt":"2026-12-26T15:09:55.678Z"}}
+$ curl -s "http://localhost:6333/collections/knowledge_chunks/points/count" -d '{}'
+{"result":{"count":2},"status":"ok"}
+
+# now the real destroy-and-restore cycle, from the out-of-repo backup
+curl -s -X DELETE http://localhost:4000/api/v1/auth/me -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"currentPassword":"correcthorse123"}'
+# -> {"success":true,"data":null}
+curl -s -X POST http://localhost:4000/api/v1/auth/login ... # -> INVALID_CREDENTIALS (confirmed gone)
+
+docker compose stop api
+export $(grep -v '^#' .env | xargs -d '\n')
+export QDRANT_URL=http://localhost:6333
+./scripts/restore.sh "$HOME/notion-pro-backups/20261226T204009"
+# Restoring Mongo...
+# ...18 document(s) restored successfully. 0 document(s) failed to restore.
+# Restoring Qdrant collection 'knowledge_chunks'...
+# Restoring uploads...
+#  Container notionpro-api-run-6f091ad7a29c  Creating
+#  Container notionpro-api-run-6f091ad7a29c  Created
+# Restore complete from /home/shreyas/notion-pro-backups/20261226T204009
+
+docker compose start api
+
+# confirm it's all back
+curl -s -X POST http://localhost:4000/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"backup-test-2@example.com","password":"correcthorse123"}'
+# -> success, same user id, new accessToken
+
+curl -s http://localhost:4000/api/v1/workspaces/6b2fd8c32fca9f5925854526 -H "Authorization: Bearer $ACCESS_TOKEN"
+# -> {"success":true,"data":{"id":"6b2fd8c32fca9f5925854526","name":"Phase 8 Verify-2 Workspace",...}}
+
+curl -s http://localhost:4000/api/v1/notes/6b2fd8c82fca9f5925854527 -H "Authorization: Bearer $ACCESS_TOKEN"
+# -> {"success":true,"data":{"id":"6b2fd8c82fca9f5925854527","title":"Re-verify note",
+#     "content":{"type":"doc","text":"second round-trip after the security fixes"},...}}
+
+curl -s "http://localhost:6333/collections/knowledge_chunks/points/count" -d '{}'
+# -> {"result":{"count":2},"status":"ok"} - unchanged
+
+# cleanup
+rm -rf "$HOME/notion-pro-backups"
+docker compose down
+docker ps   # empty
+```
+
+Confirms: the ordering fix means a bogus/missing backup dir is rejected
+before Mongo or Qdrant are touched at all (checked directly — no change in
+workspace `updatedAt` or Qdrant point count across either failed attempt);
+the new default backup location lands outside the repo with `700`/`600`
+permissions; and the bind-mounted uploads restore (`-v
+"$ABS_BACKUP_DIR:/backup:ro"`) works for a backup dir that was never under
+the repo, which the original implementation couldn't do.

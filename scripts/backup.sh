@@ -11,8 +11,23 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-OUT="${1:-backups/$(date +%Y%m%dT%H%M%S)}"
+# Backup archives contain a raw Mongo dump - password hashes, full note and
+# document content. The default output location is outside the repo on
+# purpose: the repo root is bind-mounted into the `web` container and
+# served by Vite's dev server, which in an npm-workspaces monorepo commonly
+# treats the whole workspace root as servable, so anything under here is a
+# real (if narrow) exposure risk.
+OUT="${1:-$HOME/notion-pro-backups/$(date +%Y%m%dT%H%M%S)}"
+
+# Restrict permissions on anything this script creates. mkdir -p with a
+# tightened umask covers the common case; the chmod after is defensive in
+# case $OUT (or a parent of it) already existed with looser permissions.
+# ponytail: archives are plaintext-on-disk at rest, access control only -
+# encrypting them is a deployment-time concern for a later phase, not this
+# task.
+umask 077
 mkdir -p "$OUT"
+chmod 700 "$OUT"
 
 : "${MONGODB_URI:?MONGODB_URI must be set (export \$(grep -v '^#' .env | xargs) first)}"
 QDRANT_URL="${QDRANT_URL:-http://localhost:6333}"
