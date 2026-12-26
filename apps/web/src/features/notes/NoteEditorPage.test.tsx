@@ -288,6 +288,35 @@ test('adds and removes a tag, calling updateNote with the tags field', async () 
   expect(patchBodies[1]).toEqual({ tags: [] });
 });
 
+test('renders the Ask AI about this shortcut for the loaded note', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? 'GET')
+      ).toUpperCase();
+
+      if (url.includes('/notes/note-1') && method === 'GET') {
+        return jsonResponse(200, { success: true, data: note() });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  render(
+    <Provider store={buildStore()}>
+      <MemoryRouter initialEntries={['/workspaces/workspace-1/notes/note-1']}>
+        <Routes>
+          <Route path="/workspaces/:workspaceId/notes/:noteId" element={<NoteEditorPage />} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  expect(await screen.findByRole('button', { name: '💬 Ask AI about this' })).toBeInTheDocument();
+});
+
 test('toggles the favorite star and reflects the saved state', async () => {
   vi.stubGlobal(
     'fetch',

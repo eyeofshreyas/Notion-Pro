@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import { DocumentsPage } from './DocumentsPage';
@@ -92,7 +93,9 @@ function renderDocumentsPage(accessToken?: string) {
   }
   render(
     <Provider store={store}>
-      <DocumentsPage workspaceId="w1" />
+      <MemoryRouter>
+        <DocumentsPage workspaceId="w1" />
+      </MemoryRouter>
     </Provider>,
   );
 }
@@ -168,6 +171,18 @@ test('uploading a file calls the API with the file in a multipart body', async (
   });
   const uploadCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith('/documents'));
   expect(uploadCall?.[1]?.body).toBeInstanceOf(FormData);
+});
+
+test('renders the Ask AI about this shortcut for a loaded document row', async () => {
+  mockFetchSequence([
+    {
+      status: 200,
+      body: { success: true, data: { items: [docDTO({ status: 'completed' })], nextCursor: null } },
+    },
+  ]);
+  renderDocumentsPage();
+
+  expect(await screen.findByRole('button', { name: '💬 Ask AI about this' })).toBeInTheDocument();
 });
 
 test('clicking Download sends an authenticated request to the download URL', async () => {

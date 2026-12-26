@@ -16,6 +16,7 @@ import { useAutosave, type AutosaveStatus } from '../../hooks/useAutosave';
 import type { AppDispatch } from '../../store/store';
 import { Input } from '../../components/ui/input';
 import { Button } from '../../components/ui/button';
+import { AskAboutButton } from '../chat/AskAboutButton';
 import { NoteEditor } from './NoteEditor';
 
 const CONFLICT_MESSAGE = 'This page changed elsewhere — reload to continue editing';
@@ -178,6 +179,7 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
           className="border-none text-2xl font-semibold shadow-none focus-visible:ring-0"
         />
         <div className="flex shrink-0 gap-2">
+          <AskAboutButton workspaceId={workspaceId!} sourceType="note" sourceId={note.id} />
           <Button
             type="button"
             variant={isFavorite ? 'default' : 'outline'}
