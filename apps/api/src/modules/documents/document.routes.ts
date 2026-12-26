@@ -209,7 +209,10 @@ export function buildDocumentRouter(env: DocumentRouterEnv): Router {
 
   router.delete('/:id', async (req, res, next) => {
     try {
-      await deleteDocument(req.userId!, req.params.id, { storage, deleteVectors: deleteDocumentVectors });
+      await deleteDocument(req.userId!, req.params.id, {
+        storage,
+        deleteVectors: deleteDocumentVectors,
+      });
       res.status(204).send();
     } catch (err) {
       handleServiceError(err, res, next);

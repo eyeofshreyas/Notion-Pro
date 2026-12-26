@@ -137,7 +137,10 @@ export async function cleanupWorkspaceResources(
 ): Promise<void> {
   const docs = await Document.find({ ownerId, workspaceId });
   for (const doc of docs) {
-    await cleanupDocumentArtifacts(doc, { storage: deps.storage, deleteVectors: deleteDocumentVectors });
+    await cleanupDocumentArtifacts(doc, {
+      storage: deps.storage,
+      deleteVectors: deleteDocumentVectors,
+    });
   }
 
   const conversations = await Conversation.find({ ownerId, workspaceId }).select('_id');

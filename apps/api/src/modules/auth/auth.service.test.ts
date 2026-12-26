@@ -109,8 +109,9 @@ test('deleteOwnAccount rejects a wrong password without deleting anything', asyn
   const { user } = await register({ name: 'A', email: 'a@x.com', password: 'right-password' });
   await Workspace.create({ ownerId: user.id, name: 'WS' });
 
-  await expect(deleteOwnAccount(user.id, 'wrong-password', { storage: new InMemoryFileStorage() }))
-    .rejects.toThrow(InvalidCredentialsError);
+  await expect(
+    deleteOwnAccount(user.id, 'wrong-password', { storage: new InMemoryFileStorage() }),
+  ).rejects.toThrow(InvalidCredentialsError);
 
   expect(await User.findById(user.id)).not.toBeNull();
   expect(await Workspace.countDocuments({ ownerId: user.id })).toBe(1);
@@ -121,20 +122,33 @@ test('deleteOwnAccount deletes every owned workspace, revokes all sessions, and 
   const ws1 = await Workspace.create({ ownerId: user.id, name: 'WS1' });
   const ws2 = await Workspace.create({ ownerId: user.id, name: 'WS2' });
   await Session.create({
-    userId: new Types.ObjectId(user.id), familyId: new Types.ObjectId(),
-    refreshTokenHash: 'h', revoked: false, expiresAt: new Date(Date.now() + 1000),
+    userId: new Types.ObjectId(user.id),
+    familyId: new Types.ObjectId(),
+    refreshTokenHash: 'h',
+    revoked: false,
+    expiresAt: new Date(Date.now() + 1000),
   });
 
   await deleteOwnAccount(user.id, 'right-password', { storage: new InMemoryFileStorage() });
 
   expect(await User.findById(user.id)).toBeNull();
   expect(await Workspace.countDocuments({ _id: { $in: [ws1._id, ws2._id] } })).toBe(0);
-  expect(await Session.countDocuments({ userId: new Types.ObjectId(user.id), revoked: false })).toBe(0);
+  expect(
+    await Session.countDocuments({ userId: new Types.ObjectId(user.id), revoked: false }),
+  ).toBe(0);
 });
 
-test('deleteOwnAccount never touches another user\'s workspace', async () => {
-  const { user: userA } = await register({ name: 'A', email: 'a2@x.com', password: 'right-password' });
-  const { user: userB } = await register({ name: 'B', email: 'b@x.com', password: 'whatever-password' });
+test("deleteOwnAccount never touches another user's workspace", async () => {
+  const { user: userA } = await register({
+    name: 'A',
+    email: 'a2@x.com',
+    password: 'right-password',
+  });
+  const { user: userB } = await register({
+    name: 'B',
+    email: 'b@x.com',
+    password: 'whatever-password',
+  });
   const otherWs = await Workspace.create({ ownerId: userB.id, name: 'B workspace' });
 
   await deleteOwnAccount(userA.id, 'right-password', { storage: new InMemoryFileStorage() });
@@ -159,25 +173,31 @@ test('deleteOwnAccount revokes a session minted mid-cascade, after the first swe
   const userObjectId = new Types.ObjectId(user.id);
 
   await Session.create({
-    userId: userObjectId, familyId: new Types.ObjectId(),
-    refreshTokenHash: 'pre-existing', revoked: false, expiresAt: new Date(Date.now() + 1000),
+    userId: userObjectId,
+    familyId: new Types.ObjectId(),
+    refreshTokenHash: 'pre-existing',
+    revoked: false,
+    expiresAt: new Date(Date.now() + 1000),
   });
 
   let raceSessionId: Types.ObjectId | undefined;
   const originalUpdateMany = Session.updateMany.bind(Session);
-  const updateManySpy = vi
-    .spyOn(Session, 'updateMany')
-    .mockImplementationOnce((async (...args: Parameters<typeof Session.updateMany>) => {
-      const result = await originalUpdateMany(...args);
-      // Simulate a concurrent /auth/refresh minting a session row in the
-      // instant right after this first sweep commits.
-      const raceSession = await Session.create({
-        userId: userObjectId, familyId: new Types.ObjectId(),
-        refreshTokenHash: 'race-session', revoked: false, expiresAt: new Date(Date.now() + 1000),
-      });
-      raceSessionId = raceSession._id;
-      return result;
-    }) as typeof Session.updateMany);
+  const updateManySpy = vi.spyOn(Session, 'updateMany').mockImplementationOnce((async (
+    ...args: Parameters<typeof Session.updateMany>
+  ) => {
+    const result = await originalUpdateMany(...args);
+    // Simulate a concurrent /auth/refresh minting a session row in the
+    // instant right after this first sweep commits.
+    const raceSession = await Session.create({
+      userId: userObjectId,
+      familyId: new Types.ObjectId(),
+      refreshTokenHash: 'race-session',
+      revoked: false,
+      expiresAt: new Date(Date.now() + 1000),
+    });
+    raceSessionId = raceSession._id;
+    return result;
+  }) as typeof Session.updateMany);
 
   await deleteOwnAccount(user.id, 'right-password', { storage: new InMemoryFileStorage() });
 

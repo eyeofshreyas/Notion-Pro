@@ -25,7 +25,10 @@ function buildApp() {
     next();
   });
   app.use('/api/v1/auth', buildAuthRouter({ STORAGE_LOCAL_DIR: '/tmp/phase8-unused-storage' }));
-  app.use('/api/v1/workspaces', buildWorkspaceRouter({ STORAGE_LOCAL_DIR: '/tmp/phase8-unused-storage' }));
+  app.use(
+    '/api/v1/workspaces',
+    buildWorkspaceRouter({ STORAGE_LOCAL_DIR: '/tmp/phase8-unused-storage' }),
+  );
   app.use(
     '/api/v1/conversations',
     buildConversationRouter({

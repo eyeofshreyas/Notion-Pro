@@ -175,13 +175,20 @@ test('deleteWorkspace still refuses a non-empty workspace when called with a dif
   expect(await Note.countDocuments({ workspaceId: ws.id })).toBe(1);
 });
 
-test('deleteWorkspace cleans up a document\'s file and vectors along with it', async () => {
+test("deleteWorkspace cleans up a document's file and vectors along with it", async () => {
   const ws = await createWorkspace('user-A', { name: 'WS' });
   const storage = new InMemoryFileStorage();
   const key = await storage.put(Buffer.from('x'));
   const doc = await Document.create({
-    ownerId: 'user-A', workspaceId: ws.id, title: 'T', originalFileName: 'f.pdf',
-    mimeType: 'application/pdf', sizeBytes: 1, storageKey: key, status: 'completed', chunkCount: 1,
+    ownerId: 'user-A',
+    workspaceId: ws.id,
+    title: 'T',
+    originalFileName: 'f.pdf',
+    mimeType: 'application/pdf',
+    sizeBytes: 1,
+    storageKey: key,
+    status: 'completed',
+    chunkCount: 1,
   });
 
   await deleteWorkspace('user-A', ws.id, { storage });
@@ -198,8 +205,19 @@ test('deleteWorkspace deletes conversations, messages, and ai-tool artifacts sco
     title: 'C',
     scope: { type: 'workspace' },
   });
-  await Message.create({ conversationId: convo._id.toString(), ownerId: 'user-A', role: 'user', content: 'hi' });
-  await Summary.create({ ownerId: 'user-A', workspaceId: ws.id, sourceType: 'note', sourceId: 'x', content: 'c' });
+  await Message.create({
+    conversationId: convo._id.toString(),
+    ownerId: 'user-A',
+    role: 'user',
+    content: 'hi',
+  });
+  await Summary.create({
+    ownerId: 'user-A',
+    workspaceId: ws.id,
+    sourceType: 'note',
+    sourceId: 'x',
+    content: 'c',
+  });
 
   await deleteWorkspace('user-A', ws.id, { storage: new InMemoryFileStorage() });
 
@@ -211,8 +229,15 @@ test('deleteWorkspace deletes conversations, messages, and ai-tool artifacts sco
 test('deleteWorkspace is retry-safe after a partial cleanup failure', async () => {
   const ws = await createWorkspace('user-A', { name: 'WS' });
   await Document.create({
-    ownerId: 'user-A', workspaceId: ws.id, title: 'T', originalFileName: 'f.pdf',
-    mimeType: 'application/pdf', sizeBytes: 1, storageKey: 'missing-key', status: 'completed', chunkCount: 1,
+    ownerId: 'user-A',
+    workspaceId: ws.id,
+    title: 'T',
+    originalFileName: 'f.pdf',
+    mimeType: 'application/pdf',
+    sizeBytes: 1,
+    storageKey: 'missing-key',
+    status: 'completed',
+    chunkCount: 1,
   });
   // storage.delete on a key that was never put() throws inside
   // InMemoryFileStorage — cleanupDocumentArtifacts must log-and-swallow it,
