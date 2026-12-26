@@ -21,39 +21,44 @@ function ConversationRow({
   workspaceId: string;
   onDeleted: (deletedId: string) => void;
 }) {
-  const [deleteConversation, { isLoading: isDeleting }] = useDeleteConversationMutation();
+  const [deleteConversation, { isLoading: isDeleting, error: deleteError }] =
+    useDeleteConversationMutation();
 
   async function handleDelete() {
     try {
       await deleteConversation(conversation.id).unwrap();
       onDeleted(conversation.id);
     } catch {
-      // No inline per-row error surface here — matches the rest of this
-      // task's scope; a failed delete just leaves the row in place.
+      // `deleteError` below surfaces the failure instead of failing silently.
     }
   }
 
   return (
-    <li className="flex items-center justify-between gap-2">
-      <NavLink
-        to={threadHref(workspaceId, conversation.id)}
-        className={({ isActive }) =>
-          `block flex-1 rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft${
-            isActive ? ' active bg-accent-soft' : ''
-          }`
-        }
-      >
-        {conversation.title}
-      </NavLink>
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={`Delete ${conversation.title}`}
-        disabled={isDeleting}
-        onClick={() => void handleDelete()}
-      >
-        Delete
-      </Button>
+    <li className="flex flex-col gap-1">
+      <div className="flex items-center justify-between gap-2">
+        <NavLink
+          to={threadHref(workspaceId, conversation.id)}
+          className={({ isActive }) =>
+            `block flex-1 rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft${
+              isActive ? ' active bg-accent-soft' : ''
+            }`
+          }
+        >
+          {conversation.title}
+        </NavLink>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`Delete ${conversation.title}`}
+          disabled={isDeleting}
+          onClick={() => void handleDelete()}
+        >
+          Delete
+        </Button>
+      </div>
+      {deleteError && (
+        <p className="text-xs text-red-600">Could not delete conversation. Try again.</p>
+      )}
     </li>
   );
 }

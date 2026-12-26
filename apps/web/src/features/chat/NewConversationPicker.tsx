@@ -17,14 +17,22 @@ export function NewConversationPicker({
 }) {
   const [scopeType, setScopeType] = useState<ScopeType>('workspace');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [createConversation, { isLoading: isCreating }] = useCreateConversationMutation();
+  const [createConversation, { isLoading: isCreating, error: createError }] =
+    useCreateConversationMutation();
 
   const skipSources = scopeType !== 'selected_sources';
-  const { data: notesData } = useListNotesQuery(
-    { workspaceId, status: 'active' },
-    { skip: skipSources },
-  );
-  const { data: documentsData } = useListDocumentsQuery(
+  const {
+    data: notesData,
+    isLoading: notesLoading,
+    error: notesError,
+    refetch: refetchNotes,
+  } = useListNotesQuery({ workspaceId, status: 'active' }, { skip: skipSources });
+  const {
+    data: documentsData,
+    isLoading: documentsLoading,
+    error: documentsError,
+    refetch: refetchDocuments,
+  } = useListDocumentsQuery(
     { workspaceId, limit: 100, status: 'completed' },
     { skip: skipSources },
   );
@@ -50,8 +58,7 @@ export function NewConversationPicker({
       ).unwrap();
       onCreated(created.id);
     } catch {
-      // No inline error surface here — matches ConversationList's existing
-      // scope; a failed create just leaves the picker open.
+      // `createError` below surfaces the failure instead of failing silently.
     }
   }
 
@@ -82,32 +89,63 @@ export function NewConversationPicker({
       </fieldset>
 
       {scopeType === 'selected_sources' && (
-        <ul className="flex max-h-60 flex-col gap-1 overflow-y-auto">
-          {notesData?.items.map((note) => (
-            <li key={note.id}>
-              <label className="flex items-center gap-2 text-sm text-text">
-                <input
-                  type="checkbox"
-                  checked={selectedIds.has(note.id)}
-                  onChange={() => toggleSource(note.id)}
-                />
-                {note.title}
-              </label>
-            </li>
-          ))}
-          {documentsData?.items.map((document) => (
-            <li key={document.id}>
-              <label className="flex items-center gap-2 text-sm text-text">
-                <input
-                  type="checkbox"
-                  checked={selectedIds.has(document.id)}
-                  onChange={() => toggleSource(document.id)}
-                />
-                {document.title}
-              </label>
-            </li>
-          ))}
-        </ul>
+        <>
+          {(notesLoading || documentsLoading) && <p className="text-text-muted">Loading…</p>}
+
+          {!notesLoading && notesError && (
+            <div className="flex items-center gap-2">
+              <p className="text-sm text-red-600">Could not load notes. Try again.</p>
+              <Button variant="outline" size="sm" onClick={() => void refetchNotes()}>
+                Retry
+              </Button>
+            </div>
+          )}
+
+          {!documentsLoading && documentsError && (
+            <div className="flex items-center gap-2">
+              <p className="text-sm text-red-600">Could not load documents. Try again.</p>
+              <Button variant="outline" size="sm" onClick={() => void refetchDocuments()}>
+                Retry
+              </Button>
+            </div>
+          )}
+
+          {!notesLoading &&
+            !documentsLoading &&
+            !notesError &&
+            !documentsError &&
+            (notesData?.items.length ?? 0) === 0 &&
+            (documentsData?.items.length ?? 0) === 0 && (
+              <p className="text-text-muted">No notes or documents available to chat about yet</p>
+            )}
+
+          <ul className="flex max-h-60 flex-col gap-1 overflow-y-auto">
+            {notesData?.items.map((note) => (
+              <li key={note.id}>
+                <label className="flex items-center gap-2 text-sm text-text">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.has(note.id)}
+                    onChange={() => toggleSource(note.id)}
+                  />
+                  {note.title}
+                </label>
+              </li>
+            ))}
+            {documentsData?.items.map((document) => (
+              <li key={document.id}>
+                <label className="flex items-center gap-2 text-sm text-text">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.has(document.id)}
+                    onChange={() => toggleSource(document.id)}
+                  />
+                  {document.title}
+                </label>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       <div className="flex gap-2">
@@ -118,6 +156,9 @@ export function NewConversationPicker({
           Cancel
         </Button>
       </div>
+      {createError && (
+        <p className="text-sm text-red-600">Could not start conversation. Try again.</p>
+      )}
     </div>
   );
 }
