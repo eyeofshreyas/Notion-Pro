@@ -44,4 +44,10 @@ def generate_summary(
     if not isinstance(parsed, dict) or not isinstance(parsed.get("content"), str):
         raise ValueError("Unparseable summary response")
 
+    # An empty (or whitespace-only) "content" is a successful parse but a
+    # useless generation - the Express accept endpoint rejects blank content,
+    # so letting it through here would be a dead end for the client.
+    if not parsed["content"].strip():
+        raise ValueError("Unparseable summary response")
+
     return {"content": parsed["content"]}
