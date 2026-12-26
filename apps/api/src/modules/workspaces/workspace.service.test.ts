@@ -156,6 +156,23 @@ test('deleteWorkspace refuses to delete a workspace that still has notes in it',
   await expect(getWorkspace('user-A', ws.id)).resolves.toBeDefined();
 });
 
+test('deleteWorkspace still refuses a non-empty workspace when called with a differently-cased id', async () => {
+  const ws = await createWorkspace('user-A', { name: "Alice's workspace" });
+  // Notes are stored under ws.id's canonical (lowercase) form. A caller
+  // passing an uppercase-hex variant of the same ObjectId is still a valid
+  // id by Types.ObjectId.isValid, but a naive String-field query for it
+  // would match nothing — the guard must resolve the canonical id first.
+  const differentlyCasedId = ws.id.toUpperCase();
+  await createNote('user-A', { workspaceId: ws.id, title: 'A page' });
+
+  await expect(
+    deleteWorkspace('user-A', differentlyCasedId, { storage: new InMemoryFileStorage() }),
+  ).rejects.toThrow(WorkspaceNotEmptyError);
+  // Refused, not cascaded — the workspace and its note are still there.
+  await expect(getWorkspace('user-A', ws.id)).resolves.toBeDefined();
+  expect(await Note.countDocuments({ workspaceId: ws.id })).toBe(1);
+});
+
 test('deleteWorkspace cleans up a document\'s file and vectors along with it', async () => {
   const ws = await createWorkspace('user-A', { name: 'WS' });
   const storage = new InMemoryFileStorage();

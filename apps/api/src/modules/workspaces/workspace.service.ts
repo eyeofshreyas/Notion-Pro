@@ -163,13 +163,24 @@ export async function deleteWorkspace(
 ): Promise<void> {
   assertValidId(workspaceId);
 
-  const noteCount = await Note.countDocuments({ ownerId, workspaceId });
+  // Resolve the canonical workspace row first, via Mongoose's
+  // case-insensitive ObjectId cast on `_id`, and use its own `_id.toString()`
+  // for every subsequent query below. Note/Document/Conversation/etc. all
+  // store workspaceId as a plain String field (case-sensitive, always in
+  // canonical lowercase hex) — querying those with a differently-cased but
+  // still-valid-ObjectId `workspaceId` would silently match nothing, both
+  // bypassing the not-empty guard and leaving the cascade a no-op while the
+  // workspace row itself still gets deleted via the `_id` cast.
+  const ws = await Workspace.findOne({ _id: workspaceId, ownerId });
+  if (!ws) throw new WorkspaceNotFoundError();
+  const id = ws._id.toString();
+
+  const noteCount = await Note.countDocuments({ ownerId, workspaceId: id });
   if (noteCount > 0) {
     throw new WorkspaceNotEmptyError();
   }
 
-  await cleanupWorkspaceResources(ownerId, workspaceId, deps);
+  await cleanupWorkspaceResources(ownerId, id, deps);
 
-  const doc = await Workspace.findOneAndDelete({ _id: workspaceId, ownerId });
-  if (!doc) throw new WorkspaceNotFoundError();
+  await Workspace.findOneAndDelete({ _id: ws._id, ownerId });
 }
