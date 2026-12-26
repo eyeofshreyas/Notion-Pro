@@ -158,7 +158,7 @@ export function ChatThreadPage({
           className="min-h-10 flex-1 rounded-card border border-border bg-surface px-3 py-2 text-sm text-text placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
         />
         <Button type="submit" disabled={isBusy || !draft.trim()}>
-          {isBusy ? 'Sending…' : 'Send'}
+          {sendState.status === 'pending' ? 'Sending…' : 'Send'}
         </Button>
       </form>
     </div>

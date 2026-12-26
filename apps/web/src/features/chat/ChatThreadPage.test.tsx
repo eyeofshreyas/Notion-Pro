@@ -307,6 +307,46 @@ test('a failed send keeps the user bubble and shows an error with Retry; Retry r
   expect(postBodies).toEqual([{ content: 'Hello' }, { content: 'Hello' }]);
 });
 
+test('the composer stays disabled but keeps the "Send" label (not "Sending…") during the error state', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = requestUrl(input);
+      const method = requestMethod(input, init);
+      if (url.endsWith('/conversations/c1') && method === 'GET') {
+        return jsonResponse(200, {
+          success: true,
+          data: { conversation: conv('c1'), messages: [] },
+        });
+      }
+      if (url.endsWith('/conversations/c1/messages') && method === 'POST') {
+        return jsonResponse(502, {
+          success: false,
+          error: { message: 'x', code: 'AI_SERVICE_UNAVAILABLE' },
+        });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  renderThread();
+
+  const textarea = await screen.findByRole('textbox', { name: /message/i });
+  await userEvent.type(textarea, 'Hello');
+  await userEvent.click(screen.getByRole('button', { name: /send/i }));
+
+  await screen.findByRole('button', { name: /retry/i });
+
+  // Nothing is actually in flight once the error+Retry banner is showing —
+  // only "Sending…" (the `pending` state) should ever read as a send in
+  // progress. The composer stays disabled (a separate, deliberate choice),
+  // but its label must not lie about a hung request.
+  const sendButton = screen.getByRole('button', { name: 'Send' });
+  expect(sendButton).toBeDisabled();
+  expect(screen.queryByText(/sending…/i)).not.toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: /message/i })).toBeDisabled();
+});
+
 test('the composer is disabled while a send is in flight', async () => {
   vi.stubGlobal(
     'fetch',
