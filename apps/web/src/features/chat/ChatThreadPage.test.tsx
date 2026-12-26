@@ -307,7 +307,9 @@ test('a failed send keeps the user bubble and shows an error with Retry; Retry r
   expect(postBodies).toEqual([{ content: 'Hello' }, { content: 'Hello' }]);
 });
 
-test('the composer stays disabled but keeps the "Send" label (not "Sending…") during the error state', async () => {
+test('the composer re-enables during the error state, with no "Sending…" label lie, and submitting escapes straight into a fresh pending send', async () => {
+  let postCallCount = 0;
+
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -320,9 +322,16 @@ test('the composer stays disabled but keeps the "Send" label (not "Sending…") 
         });
       }
       if (url.endsWith('/conversations/c1/messages') && method === 'POST') {
-        return jsonResponse(502, {
-          success: false,
-          error: { message: 'x', code: 'AI_SERVICE_UNAVAILABLE' },
+        postCallCount += 1;
+        if (postCallCount === 1) {
+          return jsonResponse(502, {
+            success: false,
+            error: { message: 'x', code: 'AI_SERVICE_UNAVAILABLE' },
+          });
+        }
+        return new Promise<Response>(() => {
+          // Never resolves — this test only needs to observe the second
+          // send transition into `pending`, not its eventual result.
         });
       }
       throw new Error(`unexpected fetch: ${method} ${url}`);
@@ -339,12 +348,19 @@ test('the composer stays disabled but keeps the "Send" label (not "Sending…") 
 
   // Nothing is actually in flight once the error+Retry banner is showing —
   // only "Sending…" (the `pending` state) should ever read as a send in
-  // progress. The composer stays disabled (a separate, deliberate choice),
-  // but its label must not lie about a hung request.
-  const sendButton = screen.getByRole('button', { name: 'Send' });
-  expect(sendButton).toBeDisabled();
+  // progress, and the composer must not stay locked with no escape: typing
+  // a new message and submitting is the way out, replacing the failed,
+  // never-sent one.
   expect(screen.queryByText(/sending…/i)).not.toBeInTheDocument();
-  expect(screen.getByRole('textbox', { name: /message/i })).toBeDisabled();
+  const reopenedTextarea = screen.getByRole('textbox', { name: /message/i });
+  expect(reopenedTextarea).not.toBeDisabled();
+
+  await userEvent.type(reopenedTextarea, 'A follow-up');
+  await userEvent.click(screen.getByRole('button', { name: /send/i }));
+
+  expect(screen.getByText('A follow-up')).toBeInTheDocument();
+  expect(screen.getByText(/thinking/i)).toBeInTheDocument();
+  expect(postCallCount).toBe(2);
 });
 
 test('the composer is disabled while a send is in flight', async () => {
@@ -377,4 +393,72 @@ test('the composer is disabled while a send is in flight', async () => {
 
   expect(screen.getByRole('textbox', { name: /message/i })).toBeDisabled();
   expect(screen.getByRole('button', { name: /send/i })).toBeDisabled();
+});
+
+test('a refetch failure after a successful send keeps the already-rendered thread visible and does not misattribute the failure as a send error', async () => {
+  let getCallCount = 0;
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = requestUrl(input);
+      const method = requestMethod(input, init);
+      if (url.endsWith('/conversations/c1') && method === 'GET') {
+        getCallCount += 1;
+        if (getCallCount === 1) {
+          return jsonResponse(200, {
+            success: true,
+            data: {
+              conversation: conv('c1'),
+              messages: [msg('m0', 'assistant', 'Existing reply')],
+            },
+          });
+        }
+        // The post-send refetch fails — RTK Query keeps the previous
+        // successful `data` around alongside this new `error`.
+        return jsonResponse(502, {
+          success: false,
+          error: { message: 'x', code: 'AI_SERVICE_UNAVAILABLE' },
+        });
+      }
+      if (url.endsWith('/conversations/c1/messages') && method === 'POST') {
+        return jsonResponse(200, {
+          success: true,
+          data: {
+            userMessage: msg('m1', 'user', 'Hello'),
+            assistantMessage: msg('m2', 'assistant', 'Hi'),
+          },
+        });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  renderThread();
+
+  expect(await screen.findByText('Existing reply')).toBeInTheDocument();
+
+  const textarea = screen.getByRole('textbox', { name: /message/i });
+  await userEvent.type(textarea, 'Hello');
+  await userEvent.click(screen.getByRole('button', { name: /send/i }));
+
+  await waitFor(() => {
+    expect(getCallCount).toBe(2);
+  });
+
+  // (a) The render guard only bails on a missing `data` — an already-loaded,
+  // already-rendered thread must not get thrown away just because a LATER
+  // refetch happened to fail.
+  expect(screen.getByText('Existing reply')).toBeInTheDocument();
+  expect(screen.queryByText('Could not load conversation. Try again.')).not.toBeInTheDocument();
+
+  // (b) The failed refetch comes after an already-successful `askQuestion`,
+  // so it must not get misattributed as a send failure — no Retry banner for
+  // a message that already went through (that would let the user duplicate
+  // it server-side).
+  await waitFor(() => {
+    expect(screen.queryByText(/thinking/i)).not.toBeInTheDocument();
+  });
+  expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+  expect(screen.queryByText('Could not get a response. Try again.')).not.toBeInTheDocument();
 });

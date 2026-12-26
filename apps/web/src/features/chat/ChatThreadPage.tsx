@@ -76,7 +76,7 @@ export function ChatThreadPage({
   workspaceId: string;
   conversationId: string;
 }) {
-  const { data, isLoading, error, refetch } = useGetConversationQuery(conversationId);
+  const { data, isLoading, refetch } = useGetConversationQuery(conversationId);
   const [askQuestion] = useAskQuestionMutation();
   const [sendState, setSendState] = useState<SendState>({ status: 'idle' });
   const [draft, setDraft] = useState('');
@@ -85,11 +85,19 @@ export function ChatThreadPage({
     setSendState({ status: 'pending', content });
     try {
       await askQuestion({ conversationId, content }).unwrap();
-      await refetch();
-      setSendState({ status: 'idle' });
     } catch {
       setSendState({ status: 'error', content });
+      return;
     }
+    // Deliberately outside the try/catch above: a refetch failure here comes
+    // after the message was already sent successfully, so it must not get
+    // misattributed as a send failure (which would offer a Retry that
+    // duplicates the message server-side). RTK Query keeps the previous
+    // `data` around alongside the new `error`, and the render guard below
+    // only bails on a missing `data`, so a failed refetch just leaves the
+    // thread showing slightly stale content instead of blanking the page.
+    await refetch();
+    setSendState({ status: 'idle' });
   }
 
   function handleSubmit(event: FormEvent) {
@@ -104,11 +112,15 @@ export function ChatThreadPage({
     return <p className="text-text-muted">Loading…</p>;
   }
 
-  if (error || !data) {
+  // Only bails when there's genuinely nothing to show — a thread that's
+  // already loaded stays rendered even if a LATER refetch (after a
+  // successful send) fails; RTK Query keeps the stale `data` around
+  // alongside the new `error` rather than clearing it.
+  if (!data) {
     return <p className="text-sm text-red-600">Could not load conversation. Try again.</p>;
   }
 
-  const isBusy = sendState.status !== 'idle';
+  const isBusy = sendState.status === 'pending';
 
   return (
     <div className="flex flex-col gap-4">
