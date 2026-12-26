@@ -178,12 +178,26 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
         ))}
       </ul>
 
-      <Link
-        to={`/workspaces/${workspaceId}/trash`}
-        className="mt-auto rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
-      >
-        Trash
-      </Link>
+      <div className="mt-auto flex flex-col gap-1">
+        <Link
+          to={`/workspaces/${workspaceId}/chat`}
+          className="rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
+        >
+          Chat
+        </Link>
+        <Link
+          to={`/workspaces/${workspaceId}/documents`}
+          className="rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
+        >
+          Documents
+        </Link>
+        <Link
+          to={`/workspaces/${workspaceId}/trash`}
+          className="rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
+        >
+          Trash
+        </Link>
+      </div>
     </nav>
   );
 }

@@ -328,3 +328,35 @@ test('shows "No pages yet" when the active list loads empty', async () => {
     expect(screen.getByText('No pages yet')).toBeInTheDocument();
   });
 });
+
+test('links to Chat and Documents', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url.includes('/notes')) {
+        return jsonResponse(200, { success: true, data: { items: [], nextCursor: null } });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }),
+  );
+
+  render(
+    <Provider store={buildStore()}>
+      <MemoryRouter initialEntries={['/workspaces/ws-1']}>
+        <NotesSidebar workspaceId="ws-1" />
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  await waitFor(() => {
+    expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute(
+      'href',
+      '/workspaces/ws-1/chat',
+    );
+    expect(screen.getByRole('link', { name: 'Documents' })).toHaveAttribute(
+      'href',
+      '/workspaces/ws-1/documents',
+    );
+  });
+});
