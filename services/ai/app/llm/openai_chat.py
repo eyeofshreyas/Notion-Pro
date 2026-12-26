@@ -13,6 +13,10 @@ _BASE_URL = "https://api.openai.com/v1"
 # cut off early (unlike search, chat has nothing to degrade to).
 _TIMEOUT_SECONDS = 60.0
 
+# ponytail: 800 is this phase's whole "token/cost limit" per plan.md §11 -
+# a fixed cap, not a tuned value, and not per-user metered yet. Callers that
+# need more (flashcards/concepts) pass an explicit override; everyone else
+# gets this default.
 def generate_chat_completion(messages: list[dict], max_output_tokens: int = 800) -> str:
     """Call OpenAI's chat-completions endpoint in JSON mode and return the
     first choice's raw message content (a JSON-mode string - parsing it is
