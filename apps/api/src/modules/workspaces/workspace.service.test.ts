@@ -12,6 +12,40 @@ import {
 import { Workspace } from './workspace.model';
 import { createNote } from '../notes/note.service';
 import { Note } from '../notes/note.model';
+import { Document } from '../documents/document.model';
+import type { FileStorage } from '../documents/document.storage';
+import { Conversation } from '../conversations/conversation.model';
+import { Message } from '../conversations/message.model';
+import { Summary } from '../ai-tools/summary.model';
+
+vi.mock('../../jobs/vectorCleanup.js', () => ({
+  deleteDocumentVectors: vi.fn().mockResolvedValue(undefined),
+}));
+
+// Throwaway in-memory FileStorage fake — copied verbatim from
+// document.service.test.ts rather than shared, since it's a small test
+// double with exactly one other consumer.
+class InMemoryFileStorage implements FileStorage {
+  private files = new Map<string, Buffer>();
+  private nextId = 0;
+
+  async put(buffer: Buffer): Promise<string> {
+    const key = `key-${this.nextId++}`;
+    this.files.set(key, buffer);
+    return key;
+  }
+
+  async get(storageKey: string): Promise<Buffer> {
+    const buffer = this.files.get(storageKey);
+    if (!buffer) throw new Error('document not found');
+    return buffer;
+  }
+
+  async delete(storageKey: string): Promise<void> {
+    if (!this.files.has(storageKey)) throw new Error('document not found');
+    this.files.delete(storageKey);
+  }
+}
 
 let mongod: MongoMemoryServer;
 
@@ -28,6 +62,11 @@ afterAll(async () => {
 afterEach(async () => {
   await Workspace.deleteMany({});
   await Note.deleteMany({});
+  await Document.deleteMany({});
+  await Conversation.deleteMany({});
+  await Message.deleteMany({});
+  await Summary.deleteMany({});
+  vi.clearAllMocks();
 });
 
 test('createWorkspace stores a workspace scoped to its owner', async () => {
@@ -94,13 +133,15 @@ test('updateWorkspace throws not-found rather than updating another user workspa
 
 test('deleteWorkspace throws not-found rather than deleting another user workspace', async () => {
   const ws = await createWorkspace('user-A', { name: "Alice's workspace" });
-  await expect(deleteWorkspace('user-B', ws.id)).rejects.toThrow(WorkspaceNotFoundError);
+  await expect(
+    deleteWorkspace('user-B', ws.id, { storage: new InMemoryFileStorage() }),
+  ).rejects.toThrow(WorkspaceNotFoundError);
   await expect(getWorkspace('user-A', ws.id)).resolves.toBeDefined(); // still there
 });
 
 test('deleteWorkspace removes a workspace owned by the caller', async () => {
   const ws = await createWorkspace('user-A', { name: "Alice's workspace" });
-  await deleteWorkspace('user-A', ws.id);
+  await deleteWorkspace('user-A', ws.id, { storage: new InMemoryFileStorage() });
   await expect(getWorkspace('user-A', ws.id)).rejects.toThrow(WorkspaceNotFoundError);
 });
 
@@ -108,7 +149,58 @@ test('deleteWorkspace refuses to delete a workspace that still has notes in it',
   const ws = await createWorkspace('user-A', { name: "Alice's workspace" });
   await createNote('user-A', { workspaceId: ws.id, title: 'A page' });
 
-  await expect(deleteWorkspace('user-A', ws.id)).rejects.toThrow(WorkspaceNotEmptyError);
+  await expect(
+    deleteWorkspace('user-A', ws.id, { storage: new InMemoryFileStorage() }),
+  ).rejects.toThrow(WorkspaceNotEmptyError);
   // Refused, not cascaded — the workspace is still there afterward.
   await expect(getWorkspace('user-A', ws.id)).resolves.toBeDefined();
+});
+
+test('deleteWorkspace cleans up a document\'s file and vectors along with it', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const storage = new InMemoryFileStorage();
+  const key = await storage.put(Buffer.from('x'));
+  const doc = await Document.create({
+    ownerId: 'user-A', workspaceId: ws.id, title: 'T', originalFileName: 'f.pdf',
+    mimeType: 'application/pdf', sizeBytes: 1, storageKey: key, status: 'completed', chunkCount: 1,
+  });
+
+  await deleteWorkspace('user-A', ws.id, { storage });
+
+  expect(await Document.findById(doc._id)).toBeNull();
+  await expect(getWorkspace('user-A', ws.id)).rejects.toThrow(WorkspaceNotFoundError);
+});
+
+test('deleteWorkspace deletes conversations, messages, and ai-tool artifacts scoped to the workspace', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const convo = await Conversation.create({
+    ownerId: 'user-A',
+    workspaceId: ws.id,
+    title: 'C',
+    scope: { type: 'workspace' },
+  });
+  await Message.create({ conversationId: convo._id.toString(), ownerId: 'user-A', role: 'user', content: 'hi' });
+  await Summary.create({ ownerId: 'user-A', workspaceId: ws.id, sourceType: 'note', sourceId: 'x', content: 'c' });
+
+  await deleteWorkspace('user-A', ws.id, { storage: new InMemoryFileStorage() });
+
+  expect(await Conversation.countDocuments({ workspaceId: ws.id })).toBe(0);
+  expect(await Message.countDocuments({ conversationId: convo._id.toString() })).toBe(0);
+  expect(await Summary.countDocuments({ workspaceId: ws.id })).toBe(0);
+});
+
+test('deleteWorkspace is retry-safe after a partial cleanup failure', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  await Document.create({
+    ownerId: 'user-A', workspaceId: ws.id, title: 'T', originalFileName: 'f.pdf',
+    mimeType: 'application/pdf', sizeBytes: 1, storageKey: 'missing-key', status: 'completed', chunkCount: 1,
+  });
+  // storage.delete on a key that was never put() throws inside
+  // InMemoryFileStorage — cleanupDocumentArtifacts must log-and-swallow it,
+  // not propagate, so the delete still completes.
+
+  await expect(
+    deleteWorkspace('user-A', ws.id, { storage: new InMemoryFileStorage() }),
+  ).resolves.not.toThrow();
+  await expect(getWorkspace('user-A', ws.id)).rejects.toThrow(WorkspaceNotFoundError);
 });

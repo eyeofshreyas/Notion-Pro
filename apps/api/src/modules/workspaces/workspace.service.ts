@@ -1,6 +1,16 @@
 import { Types } from 'mongoose';
 import { Workspace, type IWorkspace } from './workspace.model.js';
 import { Note } from '../notes/note.model.js';
+import { Document } from '../documents/document.model.js';
+import { cleanupDocumentArtifacts } from '../documents/document.service.js';
+import type { FileStorage } from '../documents/document.storage.js';
+import { deleteDocumentVectors } from '../../jobs/vectorCleanup.js';
+import { Conversation } from '../conversations/conversation.model.js';
+import { Message } from '../conversations/message.model.js';
+import { Summary } from '../ai-tools/summary.model.js';
+import { FlashcardSet } from '../ai-tools/flashcardSet.model.js';
+import { Quiz } from '../ai-tools/quiz.model.js';
+import { ConceptList } from '../ai-tools/conceptList.model.js';
 
 export interface WorkspaceDTO {
   id: string;
@@ -112,13 +122,53 @@ export async function updateWorkspace(
   return toDTO(doc);
 }
 
-export async function deleteWorkspace(ownerId: string, workspaceId: string): Promise<void> {
+// Best-effort cascade for everything a workspace owns besides its notes
+// (notes keep the existing non-empty guard above — this never runs while
+// any remain). Document file/vector cleanup is per-document best-effort via
+// cleanupDocumentArtifacts (already swallows its own errors), so a failure
+// there never blocks the Mongo-row deletes below, and re-running after a
+// partial failure is safe: every step here is idempotent against rows that
+// are already gone.
+export async function cleanupWorkspaceResources(
+  ownerId: string,
+  workspaceId: string,
+  deps: { storage: FileStorage },
+): Promise<void> {
+  const docs = await Document.find({ ownerId, workspaceId });
+  for (const doc of docs) {
+    await cleanupDocumentArtifacts(doc, { storage: deps.storage, deleteVectors: deleteDocumentVectors });
+  }
+
+  const conversations = await Conversation.find({ ownerId, workspaceId }).select('_id');
+  const conversationIds = conversations.map((c) => c._id.toString());
+  await Message.deleteMany({ conversationId: { $in: conversationIds } });
+
+  // A plain array of calls rather than mapping over [Conversation, Summary,
+  // FlashcardSet, Quiz, ConceptList] — those Models' deleteMany filter types
+  // don't unify cleanly, and five explicit calls read just as clearly.
+  await Promise.all([
+    Conversation.deleteMany({ ownerId, workspaceId }),
+    Summary.deleteMany({ ownerId, workspaceId }),
+    FlashcardSet.deleteMany({ ownerId, workspaceId }),
+    Quiz.deleteMany({ ownerId, workspaceId }),
+    ConceptList.deleteMany({ ownerId, workspaceId }),
+  ]);
+  await Document.deleteMany({ ownerId, workspaceId });
+}
+
+export async function deleteWorkspace(
+  ownerId: string,
+  workspaceId: string,
+  deps: { storage: FileStorage },
+): Promise<void> {
   assertValidId(workspaceId);
 
   const noteCount = await Note.countDocuments({ ownerId, workspaceId });
   if (noteCount > 0) {
     throw new WorkspaceNotEmptyError();
   }
+
+  await cleanupWorkspaceResources(ownerId, workspaceId, deps);
 
   const doc = await Workspace.findOneAndDelete({ _id: workspaceId, ownerId });
   if (!doc) throw new WorkspaceNotFoundError();
