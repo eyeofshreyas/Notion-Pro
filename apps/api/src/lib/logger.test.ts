@@ -42,3 +42,28 @@ test('redacts cookie and authorization headers under req', () => {
   expect(parsed.req.headers.cookie).toBe('[REDACTED]');
   expect(parsed.req.headers.authorization).toBe('[REDACTED]');
 });
+
+test('redacts the set-cookie response header and the CSRF request header', () => {
+  const lines: string[] = [];
+  const destination = {
+    write(chunk: string) {
+      lines.push(chunk);
+    },
+  };
+  const testLogger = pino(pinoOptions, destination);
+
+  testLogger.info(
+    {
+      req: { headers: { 'x-csrf-token': 'csrf-secret-value' } },
+      res: { headers: { 'set-cookie': ['refresh_token=refresh-secret-value; HttpOnly'] } },
+    },
+    'response sent',
+  );
+
+  expect(lines).toHaveLength(1);
+  const parsed = JSON.parse(lines[0]);
+  expect(parsed.req.headers['x-csrf-token']).toBe('[REDACTED]');
+  expect(parsed.res.headers['set-cookie']).toBe('[REDACTED]');
+  expect(JSON.stringify(parsed)).not.toContain('csrf-secret-value');
+  expect(JSON.stringify(parsed)).not.toContain('refresh-secret-value');
+});
