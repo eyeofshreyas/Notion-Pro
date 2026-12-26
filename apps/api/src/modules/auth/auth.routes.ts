@@ -1,5 +1,6 @@
 import { Router, type Response } from 'express';
 import { z } from 'zod';
+import type { AppEnv } from '../../config/env.js';
 import { ok, fail } from '../../lib/apiResponse.js';
 import {
   register,
@@ -7,6 +8,7 @@ import {
   refresh,
   logout,
   getUserById,
+  deleteOwnAccount,
   REFRESH_TOKEN_TTL_MS,
   EmailTakenError,
   InvalidCredentialsError,
@@ -15,7 +17,12 @@ import {
 } from './auth.service.js';
 import { requireAuth } from './auth.middleware.js';
 import { requireCsrfHeader, issueCsrfCookie } from './csrf.js';
-import { authRateLimiter, refreshRateLimiter } from '../../middleware/rateLimit.js';
+import {
+  authRateLimiter,
+  refreshRateLimiter,
+  destructiveActionRateLimiter,
+} from '../../middleware/rateLimit.js';
+import { LocalFileStorage } from '../documents/document.storage.js';
 
 const REFRESH_COOKIE_NAME = 'refresh_token';
 // Scoped to /api/v1/auth (not just /refresh) so the cookie also reaches
@@ -59,107 +66,138 @@ const loginSchema = z
   })
   .strict();
 
-export const authRouter = Router();
+const deleteAccountSchema = z.object({ currentPassword: z.string().min(1) }).strict();
 
-authRouter.post('/register', authRateLimiter, async (req, res, next) => {
-  const parsed = registerSchema.safeParse(req.body);
-  if (!parsed.success) {
-    fail(res, 400, 'Invalid registration details', 'VALIDATION_ERROR');
-    return;
-  }
+export function buildAuthRouter(env: Pick<AppEnv, 'STORAGE_LOCAL_DIR'>): Router {
+  const router = Router();
 
-  try {
-    const { user } = await register(parsed.data);
-    ok(res, 201, user);
-  } catch (err) {
-    if (err instanceof EmailTakenError) {
-      fail(res, 409, err.message, 'EMAIL_TAKEN');
+  // Constructed once here, not per request — same pattern as
+  // buildWorkspaceRouter. deleteOwnAccount's cascade (via
+  // forceDeleteWorkspace) needs a FileStorage to clear out every owned
+  // workspace's documents.
+  const storage = new LocalFileStorage(env.STORAGE_LOCAL_DIR);
+
+  router.post('/register', authRateLimiter, async (req, res, next) => {
+    const parsed = registerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      fail(res, 400, 'Invalid registration details', 'VALIDATION_ERROR');
       return;
     }
-    next(err);
-  }
-});
 
-authRouter.post('/login', authRateLimiter, async (req, res, next) => {
-  const parsed = loginSchema.safeParse(req.body);
-  if (!parsed.success) {
-    fail(res, 400, 'Invalid login details', 'VALIDATION_ERROR');
-    return;
-  }
+    try {
+      const { user } = await register(parsed.data);
+      ok(res, 201, user);
+    } catch (err) {
+      if (err instanceof EmailTakenError) {
+        fail(res, 409, err.message, 'EMAIL_TAKEN');
+        return;
+      }
+      next(err);
+    }
+  });
 
-  try {
-    const { email, password } = parsed.data;
-    const meta = { userAgent: req.get('user-agent'), ip: req.ip };
-    const { accessToken, refreshToken, user } = await login({ email, password }, meta);
-
-    setRefreshCookie(res, refreshToken);
-    issueCsrfCookie(res);
-    ok(res, 200, { accessToken, user });
-  } catch (err) {
-    if (err instanceof InvalidCredentialsError) {
-      fail(res, 401, err.message, 'INVALID_CREDENTIALS');
+  router.post('/login', authRateLimiter, async (req, res, next) => {
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      fail(res, 400, 'Invalid login details', 'VALIDATION_ERROR');
       return;
     }
-    next(err);
-  }
-});
 
-// CSRF check runs before the rate limiter: it's a cheap in-memory cookie/
-// header comparison, so running it first means a caller with no CSRF
-// cookie at all (never visited this origin, i.e. not a real session) gets
-// rejected without ever consuming the shared per-IP refresh budget meant
-// for legitimate sessions (NAT/office networks share one IP).
-authRouter.post('/refresh', requireCsrfHeader(), refreshRateLimiter, async (req, res, next) => {
-  const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
-  if (!rawRefreshToken) {
-    fail(res, 401, 'Missing refresh token', 'MISSING_REFRESH_TOKEN');
-    return;
-  }
+    try {
+      const { email, password } = parsed.data;
+      const meta = { userAgent: req.get('user-agent'), ip: req.ip };
+      const { accessToken, refreshToken, user } = await login({ email, password }, meta);
 
-  try {
-    const meta = { userAgent: req.get('user-agent'), ip: req.ip };
-    const { accessToken, refreshToken } = await refresh(rawRefreshToken, meta);
-
-    setRefreshCookie(res, refreshToken);
-    issueCsrfCookie(res);
-    ok(res, 200, { accessToken });
-  } catch (err) {
-    if (err instanceof SessionReuseError) {
-      clearRefreshCookie(res);
-      fail(res, 401, err.message, 'SESSION_REUSE_DETECTED');
-      return;
+      setRefreshCookie(res, refreshToken);
+      issueCsrfCookie(res);
+      ok(res, 200, { accessToken, user });
+    } catch (err) {
+      if (err instanceof InvalidCredentialsError) {
+        fail(res, 401, err.message, 'INVALID_CREDENTIALS');
+        return;
+      }
+      next(err);
     }
-    if (err instanceof InvalidSessionError) {
-      clearRefreshCookie(res);
-      fail(res, 401, err.message, 'INVALID_SESSION');
-      return;
-    }
-    next(err);
-  }
-});
+  });
 
-authRouter.post('/logout', requireCsrfHeader(), async (req, res, next) => {
-  try {
+  // CSRF check runs before the rate limiter: it's a cheap in-memory cookie/
+  // header comparison, so running it first means a caller with no CSRF
+  // cookie at all (never visited this origin, i.e. not a real session) gets
+  // rejected without ever consuming the shared per-IP refresh budget meant
+  // for legitimate sessions (NAT/office networks share one IP).
+  router.post('/refresh', requireCsrfHeader(), refreshRateLimiter, async (req, res, next) => {
     const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
-    if (rawRefreshToken) {
-      await logout(rawRefreshToken);
-    }
-    clearRefreshCookie(res);
-    ok(res, 200, null);
-  } catch (err) {
-    next(err);
-  }
-});
-
-authRouter.get('/me', requireAuth(), async (req, res, next) => {
-  try {
-    const user = await getUserById(req.userId!);
-    if (!user) {
-      fail(res, 401, 'User not found', 'UNAUTHORIZED');
+    if (!rawRefreshToken) {
+      fail(res, 401, 'Missing refresh token', 'MISSING_REFRESH_TOKEN');
       return;
     }
-    ok(res, 200, user);
-  } catch (err) {
-    next(err);
-  }
-});
+
+    try {
+      const meta = { userAgent: req.get('user-agent'), ip: req.ip };
+      const { accessToken, refreshToken } = await refresh(rawRefreshToken, meta);
+
+      setRefreshCookie(res, refreshToken);
+      issueCsrfCookie(res);
+      ok(res, 200, { accessToken });
+    } catch (err) {
+      if (err instanceof SessionReuseError) {
+        clearRefreshCookie(res);
+        fail(res, 401, err.message, 'SESSION_REUSE_DETECTED');
+        return;
+      }
+      if (err instanceof InvalidSessionError) {
+        clearRefreshCookie(res);
+        fail(res, 401, err.message, 'INVALID_SESSION');
+        return;
+      }
+      next(err);
+    }
+  });
+
+  router.post('/logout', requireCsrfHeader(), async (req, res, next) => {
+    try {
+      const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
+      if (rawRefreshToken) {
+        await logout(rawRefreshToken);
+      }
+      clearRefreshCookie(res);
+      ok(res, 200, null);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/me', requireAuth(), async (req, res, next) => {
+    try {
+      const user = await getUserById(req.userId!);
+      if (!user) {
+        fail(res, 401, 'User not found', 'UNAUTHORIZED');
+        return;
+      }
+      ok(res, 200, user);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/me', requireAuth(), destructiveActionRateLimiter, async (req, res, next) => {
+    const parsed = deleteAccountSchema.safeParse(req.body);
+    if (!parsed.success) {
+      fail(res, 400, 'Current password is required', 'VALIDATION_ERROR');
+      return;
+    }
+    try {
+      await deleteOwnAccount(req.userId!, parsed.data.currentPassword, { storage });
+      clearRefreshCookie(res);
+      ok(res, 200, null);
+    } catch (err) {
+      if (err instanceof InvalidCredentialsError) {
+        fail(res, 401, err.message, 'INVALID_CREDENTIALS');
+        return;
+      }
+      next(err);
+    }
+  });
+
+  return router;
+}

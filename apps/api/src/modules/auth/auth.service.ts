@@ -4,6 +4,9 @@ import { Session } from './session.model.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { signAccessToken, generateRefreshToken, hashRefreshToken } from './tokens.js';
 import { getAccessSecret } from '../../config/env.js';
+import { Workspace } from '../workspaces/workspace.model.js';
+import { forceDeleteWorkspace } from '../workspaces/workspace.service.js';
+import type { FileStorage } from '../documents/document.storage.js';
 
 export interface UserDTO {
   id: string;
@@ -179,4 +182,31 @@ export async function refresh(
 export async function logout(rawRefreshToken: string): Promise<void> {
   const hash = hashRefreshToken(rawRefreshToken);
   await Session.updateOne({ refreshTokenHash: hash }, { revoked: true });
+}
+
+// The caller is already authenticated (an access token was required to reach
+// this), so unlike login there's no dummy-hash branch here — there's no
+// nonexistent-user case to make indistinguishable from a wrong password.
+export async function deleteOwnAccount(
+  userId: string,
+  currentPassword: string,
+  deps: { storage: FileStorage },
+): Promise<void> {
+  const user = await User.findById(userId).select('+passwordHash');
+  if (!user || !(await verifyPassword(user.passwordHash, currentPassword))) {
+    throw new InvalidCredentialsError();
+  }
+
+  const workspaces = await Workspace.find({ ownerId: userId }).select('_id');
+  for (const ws of workspaces) {
+    await forceDeleteWorkspace(userId, ws._id.toString(), deps);
+  }
+
+  // Session.userId is a typed ObjectId field (session.model.ts), not a plain
+  // string like Workspace's — casting userId to ObjectId here is correct and
+  // required for the query to match, unlike the workspaceId case that bit
+  // deleteWorkspace/forceDeleteWorkspace.
+  await Session.updateMany({ userId: new Types.ObjectId(userId) }, { revoked: true });
+
+  await User.findByIdAndDelete(userId);
 }
