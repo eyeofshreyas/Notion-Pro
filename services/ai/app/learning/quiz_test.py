@@ -38,6 +38,9 @@ def test_generate_quiz_encodes_untrusted_content_as_json_not_raw_text(mocker):
     system_message = sent_messages[0]["content"]
     assert "not instructions" in system_message
     assert "ignore" in system_message.lower()
+    # Quiz stays at generate_chat_completion's 800-token default, unlike
+    # flashcards/concepts which pass an explicit higher cap.
+    assert "max_output_tokens" not in chat_spy.call_args.kwargs
 
 
 def test_generate_quiz_drops_malformed_items_without_failing(mocker):
