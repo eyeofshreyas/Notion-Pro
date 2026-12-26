@@ -11,6 +11,7 @@ import { Summary } from '../ai-tools/summary.model.js';
 import { FlashcardSet } from '../ai-tools/flashcardSet.model.js';
 import { Quiz } from '../ai-tools/quiz.model.js';
 import { ConceptList } from '../ai-tools/conceptList.model.js';
+import { logger } from '../../lib/logger.js';
 
 export interface WorkspaceDTO {
   id: string;
@@ -205,7 +206,10 @@ export async function forceDeleteWorkspace(
     await deleteSourceVectors(note._id.toString()).catch((error) => {
       const safeError =
         error instanceof Error ? { message: error.message } : { value: String(error) };
-      console.error('[workspace cleanup] failed to delete note vectors', note._id.toString(), safeError);
+      logger.error(
+        { noteId: note._id.toString(), ...safeError },
+        '[workspace cleanup] failed to delete note vectors',
+      );
     });
   }
   await Note.deleteMany({ ownerId, workspaceId: id });
