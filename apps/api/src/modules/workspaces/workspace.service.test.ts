@@ -6,6 +6,7 @@ import {
   getWorkspace,
   updateWorkspace,
   deleteWorkspace,
+  forceDeleteWorkspace,
   WorkspaceNotFoundError,
   WorkspaceNotEmptyError,
 } from './workspace.service';
@@ -20,6 +21,7 @@ import { Summary } from '../ai-tools/summary.model';
 
 vi.mock('../../jobs/vectorCleanup.js', () => ({
   deleteDocumentVectors: vi.fn().mockResolvedValue(undefined),
+  deleteSourceVectors: vi.fn().mockResolvedValue(undefined),
 }));
 
 // Throwaway in-memory FileStorage fake — copied verbatim from
@@ -219,5 +221,15 @@ test('deleteWorkspace is retry-safe after a partial cleanup failure', async () =
   await expect(
     deleteWorkspace('user-A', ws.id, { storage: new InMemoryFileStorage() }),
   ).resolves.not.toThrow();
+  await expect(getWorkspace('user-A', ws.id)).rejects.toThrow(WorkspaceNotFoundError);
+});
+
+test('forceDeleteWorkspace deletes a workspace that still has notes, including the notes', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const note = await createNote('user-A', { workspaceId: ws.id, title: 'N' });
+
+  await forceDeleteWorkspace('user-A', ws.id, { storage: new InMemoryFileStorage() });
+
+  expect(await Note.findById(note.id)).toBeNull();
   await expect(getWorkspace('user-A', ws.id)).rejects.toThrow(WorkspaceNotFoundError);
 });

@@ -4,7 +4,7 @@ import { Note } from '../notes/note.model.js';
 import { Document } from '../documents/document.model.js';
 import { cleanupDocumentArtifacts } from '../documents/document.service.js';
 import type { FileStorage } from '../documents/document.storage.js';
-import { deleteDocumentVectors } from '../../jobs/vectorCleanup.js';
+import { deleteDocumentVectors, deleteSourceVectors } from '../../jobs/vectorCleanup.js';
 import { Conversation } from '../conversations/conversation.model.js';
 import { Message } from '../conversations/message.model.js';
 import { Summary } from '../ai-tools/summary.model.js';
@@ -183,4 +183,35 @@ export async function deleteWorkspace(
   await cleanupWorkspaceResources(ownerId, id, deps);
 
   await Workspace.findOneAndDelete({ _id: ws._id, ownerId });
+}
+
+// Same cascade as deleteWorkspace, minus the not-empty guard — this also
+// deletes the workspace's notes. Only for account-level deletion, where the
+// caller has already decided to wipe the workspace regardless of contents;
+// never routed to from a direct "delete this workspace" request.
+export async function forceDeleteWorkspace(
+  ownerId: string,
+  workspaceId: string,
+  deps: { storage: FileStorage },
+): Promise<void> {
+  assertValidId(workspaceId);
+
+  const ws = await Workspace.findOne({ _id: workspaceId, ownerId });
+  if (!ws) throw new WorkspaceNotFoundError();
+  const id = ws._id.toString();
+
+  const notes = await Note.find({ ownerId, workspaceId: id }).select('_id');
+  for (const note of notes) {
+    await deleteSourceVectors(note._id.toString()).catch((error) => {
+      const safeError =
+        error instanceof Error ? { message: error.message } : { value: String(error) };
+      console.error('[workspace cleanup] failed to delete note vectors', note._id.toString(), safeError);
+    });
+  }
+  await Note.deleteMany({ ownerId, workspaceId: id });
+
+  await cleanupWorkspaceResources(ownerId, id, deps);
+
+  const deleted = await Workspace.findOneAndDelete({ _id: ws._id, ownerId });
+  if (!deleted) throw new WorkspaceNotFoundError();
 }
