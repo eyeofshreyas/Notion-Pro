@@ -299,6 +299,7 @@ def test_get_chunks_by_source_posts_scroll_with_ownership_filter(monkeypatch):
     assert {"key": "owner_id", "match": {"value": "owner1"}} in body["filter"]["must"]
     assert {"key": "workspace_id", "match": {"value": "ws1"}} in body["filter"]["must"]
     assert {"key": "source_id", "match": {"value": "doc1"}} in body["filter"]["must"]
+    assert {"key": "chunk_index", "range": {"lt": 150}} in body["filter"]["must"]
 
 
 def test_get_chunks_by_source_sorts_out_of_order_points_by_chunk_index(monkeypatch):

@@ -193,6 +193,13 @@ def get_chunks_by_source(
         {"key": "owner_id", "match": {"value": owner_id}},
         {"key": "workspace_id", "match": {"value": workspace_id}},
         {"key": "source_id", "match": {"value": source_id}},
+        # Point IDs are uuid5 hashes - effectively random order relative to
+        # chunk_index - so an unbounded scroll capped at `limit` would
+        # return a pseudo-random scatter of chunks for a document with more
+        # than 150 of them, not its first 150 in order. Bounding
+        # chunk_index makes the 150-chunk cap actually capture the
+        # document's opening section, which the sort below then orders.
+        {"key": "chunk_index", "range": {"lt": 150}},
     ]
 
     with _client() as client:
@@ -224,4 +231,4 @@ def get_chunks_by_source(
             "chunk_index": payload.get("chunk_index"),
             "content": payload.get("content"),
         })
-    return sorted(hits, key=lambda h: h["chunk_index"])
+    return sorted(hits, key=lambda h: h.get("chunk_index", 0))
