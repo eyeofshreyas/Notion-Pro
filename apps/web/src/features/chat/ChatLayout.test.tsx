@@ -154,3 +154,62 @@ test('deleting the currently-open conversation under the real nested chat routes
     expect(screen.getByText('Select or start a conversation')).toBeInTheDocument();
   });
 });
+
+// Regression test for the cache-refresh bug: conversationsApi has no cache
+// tags, and ConversationList stays mounted across the `chat` ->
+// `chat/:conversationId` navigation that follows a create, so nothing else
+// ever refetches the list. The existing "New chat" tests in
+// ConversationList.test.tsx use a flat route tree where a marker route
+// replaces ConversationList on navigation, so they never observe the
+// sidebar's post-create state — this renders the real nested structure
+// (same shape as the delete test above) specifically to catch that.
+test('creating a conversation through the full New chat flow shows it in the sidebar, under real route nesting', async () => {
+  let getCallCount = 0;
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = requestUrl(input);
+      const method = requestMethod(input, init);
+
+      if (url.includes('/conversations') && url.includes('workspaceId=w1') && method === 'GET') {
+        getCallCount += 1;
+        if (getCallCount === 1) {
+          return jsonResponse(200, { success: true, data: { items: [], nextCursor: null } });
+        }
+        return jsonResponse(200, {
+          success: true,
+          data: { items: [conv('c9', 'New conversation')], nextCursor: null },
+        });
+      }
+      if (url.includes('/conversations') && method === 'POST') {
+        return jsonResponse(201, { success: true, data: conv('c9', 'New conversation') });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  render(
+    <Provider store={buildStore()}>
+      <MemoryRouter initialEntries={['/workspaces/w1/chat']}>
+        <Routes>
+          <Route path="/workspaces/:workspaceId/chat" element={<ChatLayout />}>
+            <Route index element={<p>Select or start a conversation</p>} />
+            <Route path=":conversationId" element={<ChatThreadRouteTestStub />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  await waitFor(() => {
+    expect(screen.getByText('No conversations yet')).toBeInTheDocument();
+  });
+
+  await userEvent.click(screen.getByRole('button', { name: 'New chat' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Start chat' }));
+
+  expect(await screen.findByText('conversationId:c9')).toBeInTheDocument();
+  expect(screen.getByText('New conversation')).toBeInTheDocument();
+  expect(screen.queryByText('No conversations yet')).not.toBeInTheDocument();
+});

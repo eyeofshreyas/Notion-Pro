@@ -77,14 +77,22 @@ export function ConversationList({ workspaceId }: { workspaceId: string }) {
     }
   }
 
+  // `refetch` comes from this component's own `useListConversationsQuery`
+  // call above — conversationsApi has no cache tags wired up, so without
+  // this the sidebar keeps showing its pre-create snapshot after a new
+  // conversation is created from here (it stays mounted across the
+  // `chat` -> `chat/:conversationId` navigation).
+  async function handleCreated(id: string) {
+    setIsPickerOpen(false);
+    await refetch();
+    navigate(threadHref(workspaceId, id));
+  }
+
   if (isPickerOpen) {
     return (
       <NewConversationPicker
         workspaceId={workspaceId}
-        onCreated={(id) => {
-          setIsPickerOpen(false);
-          navigate(threadHref(workspaceId, id));
-        }}
+        onCreated={(id) => void handleCreated(id)}
         onCancel={() => setIsPickerOpen(false)}
       />
     );

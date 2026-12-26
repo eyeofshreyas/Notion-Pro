@@ -1,5 +1,10 @@
 import { useNavigate } from 'react-router-dom';
-import { useCreateConversationMutation } from '../../services/conversationsApi';
+import { useDispatch } from 'react-redux';
+import {
+  useCreateConversationMutation,
+  refreshConversationList,
+} from '../../services/conversationsApi';
+import type { AppDispatch } from '../../store/store';
 import { Button } from '../../components/ui/button';
 
 // Always a fresh single-source-scoped conversation — no picker, no "add to
@@ -25,6 +30,7 @@ export function AskAboutButton({
   onError: (hasError: boolean) => void;
 }) {
   const navigate = useNavigate();
+  const dispatch = useDispatch<AppDispatch>();
   const [createConversation, { isLoading }] = useCreateConversationMutation();
 
   async function handleClick() {
@@ -34,6 +40,10 @@ export function AskAboutButton({
         workspaceId,
         scope: { type: 'selected_sources', sourceIds: [sourceId] },
       }).unwrap();
+      // No `listConversations` query is mounted here (this button lives on
+      // NoteEditorPage/DocumentsPage, not inside ConversationList), so pull
+      // the sidebar's list again explicitly before navigating there.
+      refreshConversationList(dispatch, workspaceId);
       navigate(`/workspaces/${workspaceId}/chat/${created.id}`);
     } catch {
       onError(true);

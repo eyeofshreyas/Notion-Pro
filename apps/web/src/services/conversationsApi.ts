@@ -1,5 +1,6 @@
 import type { ApiResponse } from '@notion-pro/shared-types';
 import { apiClient } from './apiClient';
+import type { AppDispatch } from '../store/store';
 
 export interface ConversationDTO {
   id: string;
@@ -109,3 +110,18 @@ export const {
   useDeleteConversationMutation,
   useAskQuestionMutation,
 } = conversationsApi;
+
+// For a create flow that has no `listConversations` query already mounted
+// in scope (AskAboutButton, which lives on NoteEditorPage/DocumentsPage, not
+// inside ConversationList) — same no-cache-tags situation and fix as
+// `notesApi.ts`'s `refreshSidebarLists`: dispatch the list query's own
+// `initiate` thunk to refresh the shared cache entry in place, without
+// subscribing this component to it.
+export function refreshConversationList(dispatch: AppDispatch, workspaceId: string) {
+  dispatch(
+    conversationsApi.endpoints.listConversations.initiate(
+      { workspaceId },
+      { subscribe: false, forceRefetch: true },
+    ),
+  );
+}
