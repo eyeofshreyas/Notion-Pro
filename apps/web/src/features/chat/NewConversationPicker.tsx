@@ -114,7 +114,7 @@ export function NewConversationPicker({
         <Button size="sm" disabled={disableStart} onClick={() => void handleStartChat()}>
           {isCreating ? 'Starting…' : 'Start chat'}
         </Button>
-        <Button variant="outline" size="sm" onClick={onCancel}>
+        <Button variant="outline" size="sm" disabled={isCreating} onClick={onCancel}>
           Cancel
         </Button>
       </div>

@@ -195,3 +195,41 @@ test('Cancel calls onCancel without creating anything', async () => {
   expect(onCancel).toHaveBeenCalled();
   expect(fetchMock).not.toHaveBeenCalled();
 });
+
+test('Cancel is disabled while Start chat is in flight, so it cannot race the create', async () => {
+  const onCreated = vi.fn();
+  const onCancel = vi.fn();
+  let resolvePost!: (response: Response) => void;
+  const postResponse = new Promise<Response>((resolve) => {
+    resolvePost = resolve;
+  });
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = requestUrl(input);
+      const method = requestMethod(input, init);
+      if (url.includes('/conversations') && method === 'POST') {
+        return postResponse;
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  renderPicker(onCreated, onCancel);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
+
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(onCancel).not.toHaveBeenCalled();
+
+  resolvePost(jsonResponse(201, { success: true, data: conv('c9', 'New conversation') }));
+
+  await waitFor(() => {
+    expect(onCreated).toHaveBeenCalledWith('c9');
+  });
+});
