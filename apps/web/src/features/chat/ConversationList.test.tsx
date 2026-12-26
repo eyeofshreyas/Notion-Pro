@@ -58,6 +58,10 @@ test('lists conversations and highlights the one that matches the current route'
     vi.fn(async (input: RequestInfo | URL) => {
       const url = requestUrl(input);
       if (url.includes('/conversations') && url.includes('workspaceId=w1')) {
+        // Regression guard: without an explicit `limit=100`, the server
+        // defaults to 20 — would silently truncate the list with no sign
+        // anything was cut off.
+        expect(url).toContain('limit=100');
         return jsonResponse(200, {
           success: true,
           data: { items: [conv('c1', 'Refund Q'), conv('c2', 'Pricing')], nextCursor: null },
@@ -87,8 +91,8 @@ test('lists conversations and highlights the one that matches the current route'
 
   const c1Link = screen.getByRole('link', { name: 'Refund Q' });
   const c2Link = screen.getByRole('link', { name: 'Pricing' });
-  expect(c1Link.className).toMatch(/active/);
-  expect(c2Link.className).not.toMatch(/active/);
+  expect(c1Link).toHaveAttribute('aria-current', 'page');
+  expect(c2Link).not.toHaveAttribute('aria-current', 'page');
 });
 
 test('shows "No conversations yet" when the list is empty', async () => {

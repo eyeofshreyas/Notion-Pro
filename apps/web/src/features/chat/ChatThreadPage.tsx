@@ -41,7 +41,7 @@ function CitationCards({
     <div className="flex flex-col gap-1">
       {sources.map((source, index) => (
         <Link
-          key={source.chunkId}
+          key={`${source.chunkId}-${index}`}
           to={citationHref(workspaceId, source)}
           className="rounded-card border border-border bg-surface px-3 py-2 text-xs text-text hover:bg-accent-soft"
         >

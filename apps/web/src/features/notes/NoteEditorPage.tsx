@@ -186,12 +186,14 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
           className="border-none text-2xl font-semibold shadow-none focus-visible:ring-0"
         />
         <div className="flex shrink-0 gap-2">
-          <AskAboutButton
-            workspaceId={workspaceId!}
-            sourceType="note"
-            sourceId={note.id}
-            onError={setAskAboutError}
-          />
+          {workspaceId && (
+            <AskAboutButton
+              workspaceId={workspaceId}
+              sourceType="note"
+              sourceId={note.id}
+              onError={setAskAboutError}
+            />
+          )}
           <Button
             type="button"
             variant={isFavorite ? 'default' : 'outline'}

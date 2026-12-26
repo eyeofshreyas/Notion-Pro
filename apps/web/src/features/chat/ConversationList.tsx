@@ -39,8 +39,8 @@ function ConversationRow({
         <NavLink
           to={threadHref(workspaceId, conversation.id)}
           className={({ isActive }) =>
-            `block flex-1 rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft${
-              isActive ? ' active bg-accent-soft' : ''
+            `block flex-1 truncate rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft${
+              isActive ? ' bg-accent-soft' : ''
             }`
           }
         >
@@ -104,7 +104,7 @@ export function ConversationList({ workspaceId }: { workspaceId: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex w-64 shrink-0 flex-col gap-4 border-r border-border bg-surface p-4">
       <Button size="sm" onClick={() => setIsPickerOpen(true)}>
         New chat
       </Button>
