@@ -284,7 +284,15 @@ test('a failed send keeps the user bubble and shows an error with Retry; Retry r
   await screen.findByRole('button', { name: /retry/i });
   expect(screen.getByText('Hello')).toBeInTheDocument();
 
+  // Verify error has role="alert" for screen reader announcement
+  const errorElement = screen.getByRole('alert');
+  expect(errorElement).toHaveTextContent('Could not get a response. Try again.');
+
   await userEvent.click(screen.getByRole('button', { name: /retry/i }));
+
+  // Verify pending status has aria-live="polite" for screen reader announcement
+  const thinkingElement = await screen.findByText('Thinking…');
+  expect(thinkingElement).toHaveAttribute('aria-live', 'polite');
 
   // Transitions to 'pending' synchronously on click, before the retried
   // request resolves — proves a second click can't re-fire it.

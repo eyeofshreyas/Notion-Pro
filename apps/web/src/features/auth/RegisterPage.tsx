@@ -84,10 +84,16 @@ export function RegisterPage() {
         </div>
 
         {error && (
-          <p className="mb-4 text-sm text-red-600">Could not create your account. Try again.</p>
+          <p className="mb-4 text-sm text-red-600" role="alert">
+            Could not create your account. Try again.
+          </p>
         )}
 
-        {signInError && <p className="mb-4 text-sm text-red-600">{signInError}</p>}
+        {signInError && (
+          <p className="mb-4 text-sm text-red-600" role="alert">
+            {signInError}
+          </p>
+        )}
 
         <Button type="submit" className="w-full" disabled={isRegistering || isLoggingIn}>
           {isRegistering || isLoggingIn ? 'Creating account…' : 'Create account'}

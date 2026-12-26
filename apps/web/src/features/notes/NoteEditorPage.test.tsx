@@ -158,6 +158,10 @@ test('shows a generic error, not the conflict message, when a content save fails
     { timeout: 3000 },
   );
 
+  // Verify error has role="alert" for screen reader announcement
+  const errorElement = screen.getByRole('alert');
+  expect(errorElement).toHaveTextContent('Could not save changes. Try again.');
+
   expect(
     screen.queryByText('This page changed elsewhere — reload to continue editing'),
   ).not.toBeInTheDocument();

@@ -142,10 +142,16 @@ export function ChatThreadPage({
                 createdAt: new Date().toISOString(),
               }}
             />
-            {sendState.status === 'pending' && <p className="text-sm text-text-muted">Thinking…</p>}
+            {sendState.status === 'pending' && (
+              <p className="text-sm text-text-muted" aria-live="polite">
+                Thinking…
+              </p>
+            )}
             {sendState.status === 'error' && (
               <div className="flex items-center gap-2">
-                <p className="text-sm text-red-600">Could not get a response. Try again.</p>
+                <p className="text-sm text-red-600" role="alert">
+                  Could not get a response. Try again.
+                </p>
                 <Button
                   type="button"
                   variant="outline"

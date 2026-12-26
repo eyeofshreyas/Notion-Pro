@@ -317,14 +317,22 @@ function TagEditor({
 
 function SaveStatus({ status, error }: { status: AutosaveStatus; error: unknown }) {
   if (status === 'saving') {
-    return <p className="text-xs text-text-muted">Saving…</p>;
+    return (
+      <p className="text-xs text-text-muted" aria-live="polite">
+        Saving…
+      </p>
+    );
   }
   if (status === 'saved') {
-    return <p className="text-xs text-text-muted">Saved</p>;
+    return (
+      <p className="text-xs text-text-muted" aria-live="polite">
+        Saved
+      </p>
+    );
   }
   if (status === 'error') {
     return (
-      <p className="text-xs text-red-600">
+      <p className="text-xs text-red-600" role="alert">
         {isNoteConflict(error) ? CONFLICT_MESSAGE : 'Could not save changes. Try again.'}
       </p>
     );
