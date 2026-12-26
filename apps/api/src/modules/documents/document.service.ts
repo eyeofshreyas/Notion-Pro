@@ -5,6 +5,11 @@ import type { FileStorage } from './document.storage.js';
 import { getWorkspace } from '../workspaces/workspace.service.js';
 import { enqueueDocumentIngest } from '../../jobs/documentQueue.js';
 
+export interface CleanupDocumentArtifactsDeps {
+  storage: FileStorage;
+  deleteVectors: (documentId: string) => Promise<void>;
+}
+
 export interface DocumentDTO {
   id: string;
   ownerId: string;
@@ -156,21 +161,10 @@ export async function getDocumentFile(
   return { buffer, mimeType: doc.mimeType, originalFileName: doc.originalFileName };
 }
 
-export async function deleteDocument(
-  ownerId: string,
-  documentId: string,
-  deps: { storage: FileStorage; deleteVectors: (documentId: string) => Promise<void> },
+export async function cleanupDocumentArtifacts(
+  doc: { _id: Types.ObjectId; storageKey: string },
+  deps: CleanupDocumentArtifactsDeps,
 ): Promise<void> {
-  assertValidId(documentId);
-
-  // Delete the Mongo row first so a race with an in-flight ingest job can no
-  // longer find it to write results onto. Storage/vector cleanup below is
-  // synchronous best-effort, not retried (no ProcessingJob resource this
-  // phase) — a failure here just leaves an orphaned blob/vectors, logged
-  // rather than thrown.
-  const doc = await Document.findOneAndDelete({ _id: documentId, ownerId });
-  if (!doc) throw new DocumentNotFoundError();
-
   try {
     await deps.storage.delete(doc.storageKey);
   } catch (error) {
@@ -186,6 +180,24 @@ export async function deleteDocument(
       error instanceof Error ? { message: error.message } : { value: String(error) };
     console.error('[document cleanup] failed to delete vectors', doc._id.toString(), safeError);
   }
+}
+
+export async function deleteDocument(
+  ownerId: string,
+  documentId: string,
+  deps: CleanupDocumentArtifactsDeps,
+): Promise<void> {
+  assertValidId(documentId);
+
+  // Delete the Mongo row first so a race with an in-flight ingest job can no
+  // longer find it to write results onto. Storage/vector cleanup below is
+  // synchronous best-effort, not retried (no ProcessingJob resource this
+  // phase) — a failure here just leaves an orphaned blob/vectors, logged
+  // rather than thrown.
+  const doc = await Document.findOneAndDelete({ _id: documentId, ownerId });
+  if (!doc) throw new DocumentNotFoundError();
+
+  await cleanupDocumentArtifacts(doc, deps);
 }
 
 export async function reprocessDocument(ownerId: string, documentId: string): Promise<DocumentDTO> {

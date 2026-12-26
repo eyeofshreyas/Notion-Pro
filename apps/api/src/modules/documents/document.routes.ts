@@ -21,14 +21,12 @@ import {
   reprocessDocument,
   DocumentNotFoundError,
 } from './document.service.js';
+import { deleteDocumentVectors } from '../../jobs/vectorCleanup.js';
 
 // Only the env fields this router actually needs — same minimal-surface
 // pattern as buildHealthRouter(checks) rather than threading the whole
 // AppEnv through for the sake of it.
-type DocumentRouterEnv = Pick<
-  AppEnv,
-  'MAX_UPLOAD_SIZE_BYTES' | 'STORAGE_LOCAL_DIR' | 'AI_SERVICE_URL' | 'INTERNAL_SERVICE_SECRET'
->;
+type DocumentRouterEnv = Pick<AppEnv, 'MAX_UPLOAD_SIZE_BYTES' | 'STORAGE_LOCAL_DIR'>;
 
 const uploadFieldsSchema = z
   .object({
@@ -92,16 +90,6 @@ export function buildDocumentRouter(env: DocumentRouterEnv): Router {
   // Constructed once here, not per request — every handler below closes
   // over this single storage instance.
   const storage = new LocalFileStorage(env.STORAGE_LOCAL_DIR);
-
-  async function deleteVectors(documentId: string): Promise<void> {
-    const res = await fetch(`${env.AI_SERVICE_URL}/internal/documents/${documentId}/vectors`, {
-      method: 'DELETE',
-      headers: { 'X-Internal-Secret': env.INTERNAL_SERVICE_SECRET },
-    });
-    if (!res.ok) {
-      throw new Error(`AI service returned ${res.status} deleting vectors`);
-    }
-  }
 
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -221,7 +209,7 @@ export function buildDocumentRouter(env: DocumentRouterEnv): Router {
 
   router.delete('/:id', async (req, res, next) => {
     try {
-      await deleteDocument(req.userId!, req.params.id, { storage, deleteVectors });
+      await deleteDocument(req.userId!, req.params.id, { storage, deleteVectors: deleteDocumentVectors });
       res.status(204).send();
     } catch (err) {
       handleServiceError(err, res, next);
