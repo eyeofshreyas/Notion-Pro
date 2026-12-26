@@ -4,6 +4,7 @@ import { validateUpload } from './document.upload-validation.js';
 import type { FileStorage } from './document.storage.js';
 import { getWorkspace } from '../workspaces/workspace.service.js';
 import { enqueueDocumentIngest } from '../../jobs/documentQueue.js';
+import { logger } from '../../lib/logger.js';
 
 export interface CleanupDocumentArtifactsDeps {
   storage: FileStorage;
@@ -170,7 +171,10 @@ export async function cleanupDocumentArtifacts(
   } catch (error) {
     const safeError =
       error instanceof Error ? { message: error.message } : { value: String(error) };
-    console.error('[document cleanup] failed to delete stored file', doc._id.toString(), safeError);
+    logger.error(
+      { documentId: doc._id.toString(), ...safeError },
+      '[document cleanup] failed to delete stored file',
+    );
   }
 
   try {
@@ -178,7 +182,10 @@ export async function cleanupDocumentArtifacts(
   } catch (error) {
     const safeError =
       error instanceof Error ? { message: error.message } : { value: String(error) };
-    console.error('[document cleanup] failed to delete vectors', doc._id.toString(), safeError);
+    logger.error(
+      { documentId: doc._id.toString(), ...safeError },
+      '[document cleanup] failed to delete vectors',
+    );
   }
 }
 

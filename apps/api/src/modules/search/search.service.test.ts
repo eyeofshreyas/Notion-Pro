@@ -5,6 +5,7 @@ import { Note } from '../notes/note.model';
 import { Document } from '../documents/document.model';
 import { Workspace, type IWorkspace } from '../workspaces/workspace.model';
 import { WorkspaceNotFoundError } from '../workspaces/workspace.service';
+import { logger } from '../../lib/logger';
 
 let mongod: MongoMemoryServer;
 let ws: IWorkspace & { id: string };
@@ -255,8 +256,8 @@ test('sourceType "document" excludes note keyword hits even when the note matche
 
 // Review finding #3: a down/unreachable AI service must degrade search to
 // keyword-only results, not lose or corrupt the Mongo results — and the
-// console.error it logs should be asserted, not left as unasserted stderr
-// noise during the test run.
+// logger.error call it makes should be asserted, not left as unasserted
+// stderr noise during the test run.
 test('a rejected AI-service call degrades to keyword-only results instead of failing the search', async () => {
   await Note.create({
     ownerId: 'u1',
@@ -267,16 +268,16 @@ test('a rejected AI-service call degrades to keyword-only results instead of fai
     status: 'active',
   });
   deps.fetchImpl.mockRejectedValue(new Error('boom'));
-  const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const loggerErrorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
 
   const results = await search('u1', { workspaceId: ws.id, query: 'Horizontal', limit: 20 }, deps);
 
   expect(results).toEqual([
     expect.objectContaining({ sourceType: 'note', matchType: 'keyword', score: null }),
   ]);
-  expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+  expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
 
-  consoleErrorSpy.mockRestore();
+  loggerErrorSpy.mockRestore();
 });
 
 test("passes a request timeout to the AI service's fetch call", async () => {
@@ -335,7 +336,7 @@ test('a rejected Note.find keyword query degrades to the other legs instead of t
     storageKey: 'k1',
   });
   deps.fetchImpl.mockResolvedValue(new Response(JSON.stringify({ results: [] }), { status: 200 }));
-  const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const loggerErrorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
   const findSpy = vi.spyOn(Note, 'find').mockReturnValue({
     limit: () => Promise.reject(new Error('text index required for $text query')),
   } as unknown as ReturnType<typeof Note.find>);
@@ -345,8 +346,8 @@ test('a rejected Note.find keyword query degrades to the other legs instead of t
   expect(results).toEqual([
     expect.objectContaining({ sourceType: 'document', matchType: 'keyword' }),
   ]);
-  expect(consoleErrorSpy).toHaveBeenCalled();
+  expect(loggerErrorSpy).toHaveBeenCalled();
 
   findSpy.mockRestore();
-  consoleErrorSpy.mockRestore();
+  loggerErrorSpy.mockRestore();
 });

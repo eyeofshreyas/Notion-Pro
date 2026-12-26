@@ -1,5 +1,6 @@
 import { Document } from '../modules/documents/document.model.js';
 import type { FileStorage } from '../modules/documents/document.storage.js';
+import { logger } from '../lib/logger.js';
 
 // A truncation ceiling for processingError — the AI service's `detail` is
 // free text (and on a 422 it's at least bounded by FastAPI's own validation
@@ -43,15 +44,15 @@ async function cleanupOrphanedVectors(
       headers: { 'X-Internal-Secret': deps.internalServiceSecret },
     });
     if (!res.ok) {
-      console.error('[documentIngest] orphaned-vector cleanup returned a non-ok status', {
-        documentId,
-        status: res.status,
-      });
+      logger.error(
+        { documentId, status: res.status },
+        '[documentIngest] orphaned-vector cleanup returned a non-ok status',
+      );
     }
   } catch (err) {
     const safeError =
       err instanceof Error ? { name: err.name, message: err.message } : { value: String(err) };
-    console.error('[documentIngest] orphaned-vector cleanup failed', safeError);
+    logger.error(safeError, '[documentIngest] orphaned-vector cleanup failed');
   }
 }
 

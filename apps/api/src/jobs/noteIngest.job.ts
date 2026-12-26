@@ -1,4 +1,5 @@
 import { Note } from '../modules/notes/note.model.js';
+import { logger } from '../lib/logger.js';
 
 export interface ProcessNoteIngestDeps {
   aiServiceUrl: string;
@@ -61,7 +62,7 @@ export async function processNoteIngestJob(
   if (response.status === 422) {
     const body = (await response.json().catch(() => ({}))) as IngestErrorBody;
     const detail = typeof body.detail === 'string' ? body.detail : 'note ingest failed';
-    console.error('[noteIngest] ingest request rejected', { noteId, detail });
+    logger.error({ noteId, detail }, '[noteIngest] ingest request rejected');
     return;
   }
 

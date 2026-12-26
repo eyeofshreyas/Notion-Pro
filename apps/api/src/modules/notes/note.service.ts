@@ -4,6 +4,7 @@ import { extractPlainText } from './note.plaintext.js';
 import { getWorkspace } from '../workspaces/workspace.service.js';
 import { enqueueNoteIngest } from '../../jobs/noteQueue.js';
 import { deleteSourceVectors } from '../../jobs/vectorCleanup.js';
+import { logger } from '../../lib/logger.js';
 
 export interface NoteDTO {
   id: string;
@@ -71,7 +72,7 @@ function toDTO(doc: INote & { _id: Types.ObjectId }): NoteDTO {
 // must never fail the caller's save/trash/restore.
 function logIndexError(noteId: string, err: unknown): void {
   const safeError = err instanceof Error ? { message: err.message } : { value: String(err) };
-  console.error('[note index]', noteId, safeError);
+  logger.error({ noteId, ...safeError }, '[note index]');
 }
 
 // Keeps the AI service's index in sync with a note's content. Non-blank

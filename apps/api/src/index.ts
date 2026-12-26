@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { loadEnv } from './config/env.js';
 import type { HealthCheck } from './health/health.service.js';
 import { createServer } from './server.js';
+import { logger } from './lib/logger.js';
 
 const env = loadEnv(process.env);
 
@@ -35,5 +36,5 @@ const checks: HealthCheck[] = [
 ];
 
 createServer(env, checks).listen(env.PORT, () => {
-  console.log(`api listening on port ${env.PORT}`);
+  logger.info(`api listening on port ${env.PORT}`);
 });

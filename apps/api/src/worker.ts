@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { loadEnv } from './config/env.js';
 import { createWorker, createNoteWorker } from './jobs/worker.js';
+import { logger } from './lib/logger.js';
 
 const env = loadEnv(process.env);
 
@@ -13,16 +14,16 @@ mongoose
   .connect(env.MONGODB_URI)
   .then(() => {
     const worker = createWorker(env);
-    console.log('worker listening on document-ingest queue');
+    logger.info('worker listening on document-ingest queue');
     process.on('SIGTERM', () => worker.close());
 
     const noteWorker = createNoteWorker(env);
-    console.log('worker listening on note-ingest queue');
+    logger.info('worker listening on note-ingest queue');
     process.on('SIGTERM', () => noteWorker.close());
   })
   .catch((err: unknown) => {
     const safeError =
       err instanceof Error ? { name: err.name, message: err.message } : { value: String(err) };
-    console.error('[worker] failed to connect to MongoDB', safeError);
+    logger.error(safeError, '[worker] failed to connect to MongoDB');
     process.exit(1);
   });
