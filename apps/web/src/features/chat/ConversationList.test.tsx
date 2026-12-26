@@ -159,6 +159,9 @@ test('"New chat" creates a workspace-scoped conversation and navigates to it', a
 
   fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
 
+  const startChatButton = await screen.findByRole('button', { name: 'Start chat' });
+  fireEvent.click(startChatButton);
+
   await waitFor(() => {
     expect(screen.getByText('conversationId:c9')).toBeInTheDocument();
   });
