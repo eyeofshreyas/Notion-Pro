@@ -1,4 +1,4 @@
-import { Router, type Response, type NextFunction } from 'express';
+import { Router, type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
 import type { AppEnv } from '../../config/env.js';
 import { ok, fail } from '../../lib/apiResponse.js';
@@ -60,6 +60,14 @@ function parseSourceType(raw: string): 'note' | 'document' | null {
   return null;
 }
 
+// Express's typings don't know router.param below already validated and
+// narrowed this - req.params.sourceType is still plain `string` as far as
+// the compiler's concerned, so every handler reads it through this
+// accessor instead of re-deriving/re-checking it with parseSourceType.
+function sourceTypeParam(req: Request): 'note' | 'document' {
+  return req.params.sourceType as 'note' | 'document';
+}
+
 function handleServiceError(err: unknown, res: Response, next: NextFunction): void {
   if (err instanceof NoteNotFoundError || err instanceof DocumentNotFoundError) {
     fail(res, 404, err.message, 'SOURCE_NOT_FOUND');
@@ -85,15 +93,28 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
 
   router.use(requireAuth());
 
+  // Runs once per request for every route below with a `:sourceType`
+  // param (not the `DELETE /<kind>/:recordId` routes, which have none) -
+  // replaces the same 5-line guard that used to be repeated in each handler.
+  router.param('sourceType', (req, res, next, value) => {
+    const sourceType = parseSourceType(String(value));
+    if (!sourceType) {
+      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
+      return;
+    }
+    // parseSourceType also translates the URL segment ('notes'/'documents')
+    // into the 'note'/'document' value every handler and service function
+    // actually works with - write it back so sourceTypeParam below reads
+    // the translated value, not the raw URL segment.
+    req.params.sourceType = sourceType;
+    next();
+  });
+
   router.post(
     '/:sourceType/:sourceId/summaries/generate',
     aiToolsRateLimiter,
     async (req, res, next) => {
-      const sourceType = parseSourceType(String(req.params.sourceType));
-      if (!sourceType) {
-        fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
-        return;
-      }
+      const sourceType = sourceTypeParam(req);
 
       try {
         const result = await generateSummary(req.userId!, sourceType, String(req.params.sourceId), {
@@ -108,11 +129,7 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
   );
 
   router.post('/:sourceType/:sourceId/summaries', async (req, res, next) => {
-    const sourceType = parseSourceType(String(req.params.sourceType));
-    if (!sourceType) {
-      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
-      return;
-    }
+    const sourceType = sourceTypeParam(req);
 
     const parsed = acceptSummarySchema.safeParse(req.body);
     if (!parsed.success) {
@@ -134,11 +151,7 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
   });
 
   router.get('/:sourceType/:sourceId/summaries', async (req, res, next) => {
-    const sourceType = parseSourceType(String(req.params.sourceType));
-    if (!sourceType) {
-      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
-      return;
-    }
+    const sourceType = sourceTypeParam(req);
 
     try {
       const items = await listSummaries(req.userId!, sourceType, String(req.params.sourceId));
@@ -161,11 +174,7 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
     '/:sourceType/:sourceId/flashcard-sets/generate',
     aiToolsRateLimiter,
     async (req, res, next) => {
-      const sourceType = parseSourceType(String(req.params.sourceType));
-      if (!sourceType) {
-        fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
-        return;
-      }
+      const sourceType = sourceTypeParam(req);
 
       try {
         const result = await generateFlashcards(
@@ -185,11 +194,7 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
   );
 
   router.post('/:sourceType/:sourceId/flashcard-sets', async (req, res, next) => {
-    const sourceType = parseSourceType(String(req.params.sourceType));
-    if (!sourceType) {
-      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
-      return;
-    }
+    const sourceType = sourceTypeParam(req);
 
     const parsed = acceptFlashcardSetSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -211,11 +216,7 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
   });
 
   router.get('/:sourceType/:sourceId/flashcard-sets', async (req, res, next) => {
-    const sourceType = parseSourceType(String(req.params.sourceType));
-    if (!sourceType) {
-      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
-      return;
-    }
+    const sourceType = sourceTypeParam(req);
 
     try {
       const items = await listFlashcardSets(req.userId!, sourceType, String(req.params.sourceId));
@@ -238,11 +239,7 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
     '/:sourceType/:sourceId/quizzes/generate',
     aiToolsRateLimiter,
     async (req, res, next) => {
-      const sourceType = parseSourceType(String(req.params.sourceType));
-      if (!sourceType) {
-        fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
-        return;
-      }
+      const sourceType = sourceTypeParam(req);
 
       try {
         const result = await generateQuiz(req.userId!, sourceType, String(req.params.sourceId), {
@@ -257,11 +254,7 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
   );
 
   router.post('/:sourceType/:sourceId/quizzes', async (req, res, next) => {
-    const sourceType = parseSourceType(String(req.params.sourceType));
-    if (!sourceType) {
-      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
-      return;
-    }
+    const sourceType = sourceTypeParam(req);
 
     const parsed = acceptQuizSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -283,11 +276,7 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
   });
 
   router.get('/:sourceType/:sourceId/quizzes', async (req, res, next) => {
-    const sourceType = parseSourceType(String(req.params.sourceType));
-    if (!sourceType) {
-      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
-      return;
-    }
+    const sourceType = sourceTypeParam(req);
 
     try {
       const items = await listQuizzes(req.userId!, sourceType, String(req.params.sourceId));
@@ -310,11 +299,7 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
     '/:sourceType/:sourceId/concept-lists/generate',
     aiToolsRateLimiter,
     async (req, res, next) => {
-      const sourceType = parseSourceType(String(req.params.sourceType));
-      if (!sourceType) {
-        fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
-        return;
-      }
+      const sourceType = sourceTypeParam(req);
 
       try {
         const result = await generateConcepts(
@@ -334,11 +319,7 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
   );
 
   router.post('/:sourceType/:sourceId/concept-lists', async (req, res, next) => {
-    const sourceType = parseSourceType(String(req.params.sourceType));
-    if (!sourceType) {
-      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
-      return;
-    }
+    const sourceType = sourceTypeParam(req);
 
     const parsed = acceptConceptListSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -360,11 +341,7 @@ export function buildAiToolsRouter(env: AiToolsRouterEnv): Router {
   });
 
   router.get('/:sourceType/:sourceId/concept-lists', async (req, res, next) => {
-    const sourceType = parseSourceType(String(req.params.sourceType));
-    if (!sourceType) {
-      fail(res, 400, 'Invalid source type', 'VALIDATION_ERROR');
-      return;
-    }
+    const sourceType = sourceTypeParam(req);
 
     try {
       const items = await listConceptLists(req.userId!, sourceType, String(req.params.sourceId));
