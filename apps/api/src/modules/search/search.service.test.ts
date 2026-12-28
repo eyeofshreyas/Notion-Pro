@@ -18,6 +18,10 @@ let deps: {
 beforeAll(async () => {
   mongod = await MongoMemoryServer.create();
   await mongoose.connect(mongod.getUri());
+  // Mongoose builds indexes in the background after connect; without waiting
+  // here, the first $text query in this file can race the text index build
+  // and throw "text index required for $text query" (see search.service.ts).
+  await Promise.all([Note.init(), Document.init()]);
 });
 
 afterAll(async () => {
