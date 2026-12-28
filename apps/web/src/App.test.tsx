@@ -36,12 +36,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('renders the app heading at / when authenticated', async () => {
+test('renders the dashboard at / when authenticated', async () => {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () =>
-      jsonResponse(200, { success: true, data: { id: '1', name: 'A', email: 'a@b.com' } }),
-    ),
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url.includes('/auth/me')) {
+        return jsonResponse(200, { success: true, data: { id: '1', name: 'A', email: 'a@b.com' } });
+      }
+      if (url.includes('/workspaces')) {
+        return jsonResponse(200, { success: true, data: { items: [], nextCursor: null } });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }),
   );
 
   render(
@@ -51,7 +58,8 @@ test('renders the app heading at / when authenticated', async () => {
       </MemoryRouter>
     </Provider>,
   );
-  expect(await screen.findByRole('heading', { name: 'Notion Pro' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+  expect(await screen.findByText(/no workspaces yet/i)).toBeInTheDocument();
 });
 
 test('visiting /login does not bootstrap a session via a stale refresh cookie', async () => {

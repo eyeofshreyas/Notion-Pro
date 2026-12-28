@@ -5,6 +5,7 @@ import { AppShell } from './components/AppShell';
 import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
 import { WorkspacesPage } from './features/workspaces/WorkspacesPage';
+import { DashboardPage } from './features/dashboard/DashboardPage';
 import { NotesLayout } from './features/notes/NotesLayout';
 import { NoteEditorPage } from './features/notes/NoteEditorPage';
 import { TrashView } from './features/notes/TrashView';
@@ -82,9 +83,7 @@ function App() {
         element={
           <ProtectedRoute>
             <AppShell>
-              <main>
-                <h1>Notion Pro</h1>
-              </main>
+              <DashboardPage />
             </AppShell>
           </ProtectedRoute>
         }
