@@ -133,23 +133,3 @@ To stop everything: `docker compose down` (add `-v` to also wipe the database/ve
 | ![Notes editor](docs/screenshots/notes-editor.jpg) | ![Document library](docs/screenshots/documents.jpg) |
 
 The document library screenshot shows a real upload that went through the full pipeline — extraction, chunking, embedding, and indexing into Qdrant — ending at `completed`.
-
----
-
-## AI development experience
-
-This project was built end-to-end with **Claude Code**, Anthropic's agentic CLI, using a structured subagent-driven workflow rather than a single long chat: for each phase, a plan was written first (data model, API shape, security constraints, task breakdown), then each task in that plan was implemented by a fresh subagent, independently reviewed by another subagent against the plan's requirements, and any findings were fixed and re-reviewed before moving to the next task. Each phase closed with a whole-branch review looking for integration bugs no single task's diff could reveal, before merging.
-
-That process caught real bugs before they shipped, not just style nits — for example, the whole-branch review for the document-ingestion phase spun up a real Qdrant container (rather than trusting the test suite's mocks) and found that the vector point-ID format being used was rejected by Qdrant's actual API, which would have made every single document upload silently fail in production.
-
-**Specific tasks Claude Code was used for:**
-
-1. **Designing and writing the full implementation plan for the document-library phase** — the Mongo schema, the async BullMQ job pipeline, the FastAPI ingestion contract, and the exact security constraints (file-signature validation, IDOR-safe routes, internal-service authentication) — before any code was written.
-2. **Implementing the async ingestion pipeline across two languages** — a Node/BullMQ worker that calls an internal, authenticated Python/FastAPI endpoint, which extracts text (PDF/DOCX/TXT), chunks it, embeds it via OpenAI, and upserts it into Qdrant with idempotent, deterministic point IDs.
-3. **Running an independent whole-branch code review** that caught a production-breaking bug the entire test suite had missed: Qdrant point IDs in the format the code used (`documentId:chunkIndex`) are rejected by Qdrant's real API (which only accepts integers or UUIDs) — every upload would have failed silently. The review verified this against a live Qdrant container, and the fix (deriving a UUIDv5 from the same string) was implemented and re-verified the same way.
-4. **End-to-end manual testing of the running application** — after merging, Claude Code brought up the full Docker Compose stack, drove the API directly, and found an unrelated real bug: an unset `OPENAI_API_KEY` produced a cryptic low-level network error instead of a clear configuration message. It was fixed, tested against the live stack before and after, and re-verified by re-running the entire upload → process → download → delete flow with a real API key.
-5. **Browser-driven UI verification and screenshot capture** — logging into the running app, creating a workspace and a note, uploading a document, and capturing the screenshots used in this README, to confirm the frontend actually works end-to-end rather than relying on unit tests alone.
-
-**CodeZero AI IDE** (a VS Code extension) was also used for one small, isolated task: replacing the document library's plain "Loading…" text with a proper loading-skeleton UI (`apps/web/src/features/documents/DocumentsPage.tsx`).
-
-It was also used, on separate branches not yet merged into this one, for: drafting the testing strategy doc (`docs/operations/testing-plan.md`) on `code0/testing-plan`, and fixing an orphaned-vector race in cascade delete/note ingest plus adding a missing rate limiter to document delete on `fix/cascade-delete-vector-leak`.
