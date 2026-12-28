@@ -151,3 +151,5 @@ That process caught real bugs before they shipped, not just style nits — for e
 5. **Browser-driven UI verification and screenshot capture** — logging into the running app, creating a workspace and a note, uploading a document, and capturing the screenshots used in this README, to confirm the frontend actually works end-to-end rather than relying on unit tests alone.
 
 **CodeZero AI IDE** (a VS Code extension) was also used for one small, isolated task: replacing the document library's plain "Loading…" text with a proper loading-skeleton UI (`apps/web/src/features/documents/DocumentsPage.tsx`).
+
+It was also used, on separate branches not yet merged into this one, for: drafting the testing strategy doc (`docs/operations/testing-plan.md`) on `code0/testing-plan`, and fixing an orphaned-vector race in cascade delete/note ingest plus adding a missing rate limiter to document delete on `fix/cascade-delete-vector-leak`.
