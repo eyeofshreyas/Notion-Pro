@@ -17,3 +17,114 @@ body {
   background-color: var(--background);
   color: var(--text);
 }
+
+/* TipTap's content element (NoteEditor.tsx) ships with no typography of its
+   own — plain contenteditable HTML looks like an empty void without this. */
+.note-prose {
+  font-size: 1rem;
+  line-height: 1.75;
+  color: var(--text);
+}
+
+.note-prose > * + * {
+  margin-top: 0.75em;
+}
+
+.note-prose h1 {
+  font-size: 1.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 1.5em;
+}
+
+.note-prose h2 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.35;
+  margin-top: 1.25em;
+}
+
+.note-prose h3 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-top: 1em;
+}
+
+.note-prose ul,
+.note-prose ol {
+  padding-left: 1.5em;
+}
+
+.note-prose ul {
+  list-style: disc;
+}
+
+.note-prose ol {
+  list-style: decimal;
+}
+
+.note-prose a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.note-prose blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 1em;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.note-prose code {
+  background-color: var(--accent-soft);
+  border-radius: 4px;
+  padding: 0.125em 0.375em;
+  font-size: 0.875em;
+}
+
+.note-prose pre {
+  background-color: var(--accent-soft);
+  border-radius: var(--radius-card);
+  padding: 0.75em 1em;
+  overflow-x: auto;
+}
+
+.note-prose pre code {
+  background-color: transparent;
+  padding: 0;
+}
+
+.note-prose img {
+  max-width: 100%;
+  border-radius: var(--radius-card);
+}
+
+.note-prose table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.note-prose th,
+.note-prose td {
+  border: 1px solid var(--border);
+  padding: 0.5em 0.75em;
+  text-align: left;
+}
+
+.note-prose th {
+  background-color: var(--accent-soft);
+  font-weight: 600;
+}
+
+/* Empty-doc placeholder: ProseMirror renders an empty paragraph as a bare
+   <p><br></p> with no extension installed to add real placeholder
+   decorations — this is the zero-dependency equivalent for the one case
+   that matters (a brand-new, fully empty note). */
+.note-prose > p:only-child:first-child:last-child:has(> br:only-child)::before {
+  content: 'Start writing…';
+  color: var(--text-muted);
+  pointer-events: none;
+  float: left;
+  height: 0;
+}

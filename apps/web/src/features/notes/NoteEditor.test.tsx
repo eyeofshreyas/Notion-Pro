@@ -44,6 +44,26 @@ test('does not call onChange on initial render', async () => {
   expect(onChange).not.toHaveBeenCalled();
 });
 
+test("a brand-new note's empty doc still renders a paragraph to click into, not a bare empty div", async () => {
+  const onChange = vi.fn();
+  render(<NoteEditor content={{ type: 'doc', content: [] }} onChange={onChange} />);
+
+  const editorNode = await screen.findByRole('textbox');
+  await waitFor(() => {
+    expect(editorNode.querySelector('p')).toBeInTheDocument();
+  });
+});
+
+test('a malformed note with no content array at all also renders a paragraph, not nothing', async () => {
+  const onChange = vi.fn();
+  render(<NoteEditor content={{}} onChange={onChange} />);
+
+  const editorNode = await screen.findByRole('textbox');
+  await waitFor(() => {
+    expect(editorNode.querySelector('p')).toBeInTheDocument();
+  });
+});
+
 describe('isSafeLinkUri', () => {
   // Regression coverage for the control-character scheme-sniffing bypass: a
   // hand-rolled regex that didn't strip tab/newline/CR before matching a

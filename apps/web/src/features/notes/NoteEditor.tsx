@@ -44,6 +44,19 @@ export interface NoteEditorProps {
   editable?: boolean;
 }
 
+// This app's doc schema (StarterKit's Document node) requires `block+` — at
+// least one block node — but a brand-new note's stored content is `{ type:
+// 'doc', content: [] }` (note.service.ts's own default), and a pre-schema
+// legacy note can carry no `content` key at all. TipTap accepts either as
+// the editor's initial content without enforcing `block+`, rendering a
+// completely childless contenteditable div: no paragraph to click into, no
+// visible cursor target, just empty space. Normalizing here, the one place
+// that turns stored JSON into a live editor, fixes every caller at once.
+function normalizeContent(content: Record<string, unknown>): Record<string, unknown> {
+  const nodes = Array.isArray(content.content) ? content.content : [];
+  return nodes.length > 0 ? content : { type: 'doc', content: [{ type: 'paragraph' }] };
+}
+
 // The extension set, and every option shown here, is fixed by ADR 0009 —
 // not an implementer's choice. Autosave/debounce (Task 6) is deliberately
 // not this component's job: it reports every `update` event verbatim.
@@ -68,12 +81,21 @@ export function NoteEditor({ content, onChange, editable = true }: NoteEditorPro
       TableHeader,
       TableCell,
     ],
-    content,
+    content: normalizeContent(content),
     editable,
     onUpdate: ({ editor: updatedEditor }) => {
       onChange(updatedEditor.getJSON());
     },
+    editorProps: {
+      attributes: {
+        class: 'note-prose min-h-[60vh] focus:outline-none',
+      },
+    },
   });
 
-  return <EditorContent editor={editor} />;
+  return (
+    <div className="rounded-card border border-border bg-surface p-8">
+      <EditorContent editor={editor} />
+    </div>
+  );
 }
