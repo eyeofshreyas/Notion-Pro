@@ -204,14 +204,28 @@ test("switching the workspace selector loads the other workspace's sections, not
           },
         });
       }
-      if (url.includes('workspaceId=w1') && url.includes('/notes') && url.includes('status=active')) {
+      if (
+        url.includes('workspaceId=w1') &&
+        url.includes('/notes') &&
+        url.includes('status=active')
+      ) {
         return jsonResponse(200, {
           success: true,
           data: { items: [note('n0', 'Old note', false)], nextCursor: null },
         });
       }
+      if (
+        url.includes('workspaceId=w2') &&
+        url.includes('/notes') &&
+        url.includes('status=active')
+      ) {
+        return jsonResponse(200, {
+          success: true,
+          data: { items: [note('n9', 'W2 only', false)], nextCursor: null },
+        });
+      }
       // Every other section query (w1's favorites/documents/conversations, and
-      // all of w2's sections) is empty.
+      // w2's favorites/documents/conversations) is empty.
       return jsonResponse(200, { success: true, data: { items: [], nextCursor: null } });
     }),
   );
@@ -221,10 +235,12 @@ test("switching the workspace selector loads the other workspace's sections, not
   await waitFor(() => {
     expect(screen.getByLabelText(/active workspace/i)).toHaveValue('w2');
   });
+  expect(await screen.findByText('W2 only')).toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText(/active workspace/i), { target: { value: 'w1' } });
 
   expect(await screen.findByText('Old note')).toBeInTheDocument();
+  expect(screen.queryByText('W2 only')).not.toBeInTheDocument();
 });
 
 test('one section failing to load does not blank the others', async () => {
@@ -358,4 +374,93 @@ test('"+ New note" is disabled with no active workspace, then creates a note and
   fireEvent.click(screen.getByRole('button', { name: '+ New note' }));
 
   expect(await screen.findByText('note:w1:new-id')).toBeInTheDocument();
+});
+
+test('shows a loading state for each section while workspaces are still loading, not a false "nothing here yet"', async () => {
+  const neverResolves = new Promise<Response>(() => {
+    // Never settles — this test only cares about the state visible before
+    // the workspaces request resolves.
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url.includes('/workspaces')) return neverResolves;
+      throw new Error(`unexpected fetch: ${url}`);
+    }),
+  );
+
+  renderDashboard();
+
+  expect(screen.getAllByText('Loading…')).toHaveLength(4);
+  expect(screen.queryByText(/nothing here yet/i)).not.toBeInTheDocument();
+});
+
+test('a failing workspaces fetch shows an error and a retry, not confidently-empty sections', async () => {
+  let callCount = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url.includes('/workspaces')) {
+        callCount += 1;
+        if (callCount === 1) {
+          return jsonResponse(500, {
+            success: false,
+            error: { message: 'boom', code: 'INTERNAL_ERROR' },
+          });
+        }
+        return jsonResponse(200, { success: true, data: { items: [], nextCursor: null } });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }),
+  );
+
+  renderDashboard();
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(/could not load your workspaces/i);
+  expect(screen.queryByText(/nothing here yet/i)).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+
+  expect(await screen.findByText(/no workspaces yet/i)).toBeInTheDocument();
+});
+
+test('a failing "+ New note" shows an inline error instead of failing silently', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = requestUrl(input);
+      const method = requestMethod(input, init);
+      if (url.includes('/workspaces') && method === 'GET') {
+        return jsonResponse(200, {
+          success: true,
+          data: { items: [workspace('w1', 'Only', '2026-01-01T00:00:00.000Z')], nextCursor: null },
+        });
+      }
+      if (
+        method === 'GET' &&
+        (url.includes('/notes') || url.includes('/documents') || url.includes('/conversations'))
+      ) {
+        return jsonResponse(200, { success: true, data: { items: [], nextCursor: null } });
+      }
+      if (url.includes('/notes') && method === 'POST') {
+        return jsonResponse(502, {
+          success: false,
+          error: { message: 'down', code: 'AI_SERVICE_UNAVAILABLE' },
+        });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  renderDashboard();
+
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: '+ New note' })).not.toBeDisabled();
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: '+ New note' }));
+
+  expect(await screen.findByText(/could not create note/i)).toBeInTheDocument();
 });
