@@ -3,9 +3,11 @@ import cookieParser from 'cookie-parser';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import request from 'supertest';
-import { authRouter } from './auth.routes.js';
+import { buildAuthRouter } from './auth.routes.js';
+import { buildWorkspaceRouter } from '../workspaces/workspace.routes.js';
 import { User } from './user.model.js';
 import { Session } from './session.model.js';
+import { Workspace } from '../workspaces/workspace.model.js';
 import { CSRF_COOKIE_NAME } from './csrf.js';
 
 let mongod: MongoMemoryServer;
@@ -25,8 +27,26 @@ function buildApp() {
     req.headers['x-forwarded-for'] = `10.0.0.${++ipCounter}`;
     next();
   });
-  app.use('/api/v1/auth', authRouter);
+  app.use('/api/v1/auth', buildAuthRouter({ STORAGE_LOCAL_DIR: '/tmp/phase8-unused-storage' }));
+  app.use(
+    '/api/v1/workspaces',
+    buildWorkspaceRouter({ STORAGE_LOCAL_DIR: '/tmp/phase8-unused-storage' }),
+  );
   return app;
+}
+
+async function registerAndLogin(app: express.Express, email: string): Promise<string> {
+  await request(app)
+    .post('/api/v1/auth/register')
+    .send({ name: 'Ada', email, password: 's3cret-password' })
+    .expect(201);
+
+  const loginRes = await request(app)
+    .post('/api/v1/auth/login')
+    .send({ email, password: 's3cret-password' })
+    .expect(200);
+
+  return loginRes.body.data.accessToken as string;
 }
 
 beforeAll(async () => {
@@ -42,6 +62,7 @@ afterAll(async () => {
 afterEach(async () => {
   await User.deleteMany({});
   await Session.deleteMany({});
+  await Workspace.deleteMany({});
 });
 
 function extractCookie(setCookieHeader: string[], name: string): string {
@@ -213,6 +234,30 @@ test('login rejects a NoSQL-injection-shaped email with 400', async () => {
     .expect(400);
 
   expect(res.body.success).toBe(false);
+});
+
+test('DELETE /api/v1/auth/me requires the current password and deletes the account', async () => {
+  const app = buildApp();
+  const token = await registerAndLogin(app, 'del@x.com');
+  await request(app)
+    .post('/api/v1/workspaces')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ name: 'WS' })
+    .expect(201);
+
+  await request(app)
+    .delete('/api/v1/auth/me')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ currentPassword: 'wrong' })
+    .expect(401);
+
+  await request(app)
+    .delete('/api/v1/auth/me')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ currentPassword: 's3cret-password' }) // matches registerAndLogin's fixed password
+    .expect(200);
+
+  await request(app).get('/api/v1/auth/me').set('Authorization', `Bearer ${token}`).expect(401);
 });
 
 test('/logout without the CSRF header returns 403', async () => {

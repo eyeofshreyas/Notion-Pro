@@ -19,3 +19,6 @@ docs/decisions/
 
 # local document-upload storage (STORAGE_LOCAL_DIR)
 apps/api/data/
+
+# scripts/backup.sh output
+backups/

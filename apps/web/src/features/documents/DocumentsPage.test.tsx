@@ -143,7 +143,35 @@ test('shows a loading state, then the uploaded document with its queued status',
   ]);
   renderDocumentsPage();
   expect(screen.getByText(/loading/i)).toBeInTheDocument();
-  expect(await screen.findByText('queued')).toBeInTheDocument();
+  const statusElement = await screen.findByText('queued');
+  expect(statusElement).toBeInTheDocument();
+  // Verify status has aria-live="polite" for screen reader announcement
+  expect(statusElement).toHaveAttribute('aria-live', 'polite');
+});
+
+test('shows a processing error when a document fails to process', async () => {
+  mockFetchSequence([
+    {
+      status: 200,
+      body: {
+        success: true,
+        data: {
+          items: [
+            docDTO({
+              status: 'failed',
+              processingError: 'Failed to extract text from PDF',
+            }),
+          ],
+          nextCursor: null,
+        },
+      },
+    },
+  ]);
+  renderDocumentsPage();
+
+  // Wait for the document to load and verify processing error has role="alert"
+  const errorElement = await screen.findByRole('alert');
+  expect(errorElement).toHaveTextContent('Failed to extract text from PDF');
 });
 
 test('shows an error state when the list request fails', async () => {

@@ -3,8 +3,8 @@ import cookieParser from 'cookie-parser';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import request, { type Test } from 'supertest';
-import { authRouter } from '../auth/auth.routes.js';
-import { workspaceRouter } from '../workspaces/workspace.routes.js';
+import { buildAuthRouter } from '../auth/auth.routes.js';
+import { buildWorkspaceRouter } from '../workspaces/workspace.routes.js';
 import { buildSearchRouter } from './search.routes.js';
 import { User } from '../auth/user.model.js';
 import { Session } from '../auth/session.model.js';
@@ -24,8 +24,11 @@ function buildApp() {
     req.headers['x-forwarded-for'] = `10.0.6.${++ipCounter}`;
     next();
   });
-  app.use('/api/v1/auth', authRouter);
-  app.use('/api/v1/workspaces', workspaceRouter);
+  app.use('/api/v1/auth', buildAuthRouter({ STORAGE_LOCAL_DIR: '/tmp/phase8-unused-storage' }));
+  app.use(
+    '/api/v1/workspaces',
+    buildWorkspaceRouter({ STORAGE_LOCAL_DIR: '/tmp/phase8-unused-storage' }),
+  );
   app.use(
     '/api/v1/search',
     buildSearchRouter({

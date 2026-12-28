@@ -125,10 +125,12 @@ function WorkspaceRow({
       )}
 
       {renameError && (
-        <p className="text-sm text-red-600">Could not rename workspace. Try again.</p>
+        <p className="text-sm text-red-600" role="alert">
+          Could not rename workspace. Try again.
+        </p>
       )}
       {deleteError && (
-        <p className="text-sm text-red-600">
+        <p className="text-sm text-red-600" role="alert">
           {isWorkspaceNotEmpty(deleteError)
             ? NOT_EMPTY_MESSAGE
             : 'Could not delete workspace. Try again.'}
@@ -190,7 +192,9 @@ export function WorkspacesPage() {
           </div>
 
           {createError && (
-            <p className="text-sm text-red-600">Could not create workspace. Try again.</p>
+            <p className="text-sm text-red-600" role="alert">
+              Could not create workspace. Try again.
+            </p>
           )}
 
           <Button type="submit" disabled={isCreating}>

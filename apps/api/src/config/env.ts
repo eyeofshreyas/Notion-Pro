@@ -19,6 +19,7 @@ const envSchema = z.object({
   TRUST_PROXY_HOPS: z.coerce.number().optional(),
   MAX_UPLOAD_SIZE_BYTES: z.coerce.number().default(20971520),
   STORAGE_LOCAL_DIR: z.string().default('./data/uploads'),
+  LOG_LEVEL: z.string().default('info'),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

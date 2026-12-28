@@ -4,6 +4,9 @@ import { Session } from './session.model.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { signAccessToken, generateRefreshToken, hashRefreshToken } from './tokens.js';
 import { getAccessSecret } from '../../config/env.js';
+import { Workspace } from '../workspaces/workspace.model.js';
+import { forceDeleteWorkspace } from '../workspaces/workspace.service.js';
+import type { FileStorage } from '../documents/document.storage.js';
 
 export interface UserDTO {
   id: string;
@@ -179,4 +182,45 @@ export async function refresh(
 export async function logout(rawRefreshToken: string): Promise<void> {
   const hash = hashRefreshToken(rawRefreshToken);
   await Session.updateOne({ refreshTokenHash: hash }, { revoked: true });
+}
+
+// The caller is already authenticated (an access token was required to reach
+// this), so unlike login there's no dummy-hash branch here — there's no
+// nonexistent-user case to make indistinguishable from a wrong password.
+export async function deleteOwnAccount(
+  userId: string,
+  currentPassword: string,
+  deps: { storage: FileStorage },
+): Promise<void> {
+  const user = await User.findById(userId).select('+passwordHash');
+  if (!user || !(await verifyPassword(user.passwordHash, currentPassword))) {
+    throw new InvalidCredentialsError();
+  }
+
+  // Session.userId is a typed ObjectId field (session.model.ts), not a plain
+  // string like Workspace's — casting userId to ObjectId here is correct and
+  // required for the query to match, unlike the workspaceId case that bit
+  // deleteWorkspace/forceDeleteWorkspace.
+  const userObjectId = new Types.ObjectId(userId);
+
+  // Revoke sessions now, before the (potentially slow) workspace cascade
+  // below — otherwise another of this account's own active sessions could
+  // call /auth/refresh mid-cascade and mint a brand-new, unrevoked session
+  // row that the single sweep used to run only after the loop. Sweeping
+  // here first shrinks that race window from "the whole cascade" to just
+  // the gap between this call and the second sweep below.
+  await Session.updateMany({ userId: userObjectId }, { revoked: true });
+
+  const workspaces = await Workspace.find({ ownerId: userId }).select('_id');
+  for (const ws of workspaces) {
+    await forceDeleteWorkspace(userId, ws._id.toString(), deps);
+  }
+
+  // Sweep again immediately before deleting the user row, to catch any
+  // session created in the narrow remaining window between the first sweep
+  // and here (e.g. a refresh that started just before it and committed just
+  // after).
+  await Session.updateMany({ userId: userObjectId }, { revoked: true });
+
+  await User.findByIdAndDelete(userId);
 }

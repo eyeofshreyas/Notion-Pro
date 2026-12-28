@@ -54,7 +54,7 @@ export function LoginPage() {
         </div>
 
         {error && (
-          <p className="mb-4 text-sm text-red-600">
+          <p className="mb-4 text-sm text-red-600" role="alert">
             Could not log in. Check your email and password.
           </p>
         )}

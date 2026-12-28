@@ -4,6 +4,12 @@ import { validateUpload } from './document.upload-validation.js';
 import type { FileStorage } from './document.storage.js';
 import { getWorkspace } from '../workspaces/workspace.service.js';
 import { enqueueDocumentIngest } from '../../jobs/documentQueue.js';
+import { logger } from '../../lib/logger.js';
+
+export interface CleanupDocumentArtifactsDeps {
+  storage: FileStorage;
+  deleteVectors: (documentId: string) => Promise<void>;
+}
 
 export interface DocumentDTO {
   id: string;
@@ -156,10 +162,37 @@ export async function getDocumentFile(
   return { buffer, mimeType: doc.mimeType, originalFileName: doc.originalFileName };
 }
 
+export async function cleanupDocumentArtifacts(
+  doc: { _id: Types.ObjectId; storageKey: string },
+  deps: CleanupDocumentArtifactsDeps,
+): Promise<void> {
+  try {
+    await deps.storage.delete(doc.storageKey);
+  } catch (error) {
+    const safeError =
+      error instanceof Error ? { message: error.message } : { value: String(error) };
+    logger.error(
+      { documentId: doc._id.toString(), ...safeError },
+      '[document cleanup] failed to delete stored file',
+    );
+  }
+
+  try {
+    await deps.deleteVectors(doc._id.toString());
+  } catch (error) {
+    const safeError =
+      error instanceof Error ? { message: error.message } : { value: String(error) };
+    logger.error(
+      { documentId: doc._id.toString(), ...safeError },
+      '[document cleanup] failed to delete vectors',
+    );
+  }
+}
+
 export async function deleteDocument(
   ownerId: string,
   documentId: string,
-  deps: { storage: FileStorage; deleteVectors: (documentId: string) => Promise<void> },
+  deps: CleanupDocumentArtifactsDeps,
 ): Promise<void> {
   assertValidId(documentId);
 
@@ -171,21 +204,7 @@ export async function deleteDocument(
   const doc = await Document.findOneAndDelete({ _id: documentId, ownerId });
   if (!doc) throw new DocumentNotFoundError();
 
-  try {
-    await deps.storage.delete(doc.storageKey);
-  } catch (error) {
-    const safeError =
-      error instanceof Error ? { message: error.message } : { value: String(error) };
-    console.error('[document cleanup] failed to delete stored file', doc._id.toString(), safeError);
-  }
-
-  try {
-    await deps.deleteVectors(doc._id.toString());
-  } catch (error) {
-    const safeError =
-      error instanceof Error ? { message: error.message } : { value: String(error) };
-    console.error('[document cleanup] failed to delete vectors', doc._id.toString(), safeError);
-  }
+  await cleanupDocumentArtifacts(doc, deps);
 }
 
 export async function reprocessDocument(ownerId: string, documentId: string): Promise<DocumentDTO> {

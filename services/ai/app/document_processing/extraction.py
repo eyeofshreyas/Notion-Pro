@@ -8,6 +8,8 @@ from dataclasses import dataclass
 import fitz
 from docx import Document
 
+logger = logging.getLogger(__name__)
+
 _DOCX_MIME_TYPE = (
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 )
@@ -98,7 +100,7 @@ def _extract_pdf(file_bytes: bytes) -> tuple[list[tuple[int | None, str]], int]:
                 units = [(i + 1, page.get_text()) for i, page in enumerate(doc)]
                 page_count = doc.page_count
     except Exception as exc:
-        logging.warning("Failed to parse PDF: %s", exc)
+        logger.warning("Failed to parse PDF: %s", exc)
         raise ExtractionError("Unable to read PDF file") from exc
     return units, page_count
 
@@ -109,7 +111,7 @@ def _extract_docx(file_bytes: bytes) -> tuple[list[tuple[int | None, str]], None
         doc = Document(io.BytesIO(file_bytes))
         text = "\n".join(p.text for p in doc.paragraphs)
     except Exception as exc:
-        logging.warning("Failed to parse DOCX: %s", exc)
+        logger.warning("Failed to parse DOCX: %s", exc)
         raise ExtractionError("Unable to read DOCX file") from exc
     return [(None, text)], None
 
@@ -127,7 +129,7 @@ def _check_docx_zip_bounds(file_bytes: bytes) -> None:
         with zipfile.ZipFile(io.BytesIO(file_bytes)) as archive:
             infos = archive.infolist()
             if len(infos) > _MAX_DOCX_ZIP_ENTRIES:
-                logging.warning(
+                logger.warning(
                     "DOCX has too many zip entries (%d > %d)",
                     len(infos),
                     _MAX_DOCX_ZIP_ENTRIES,
@@ -140,7 +142,7 @@ def _check_docx_zip_bounds(file_bytes: bytes) -> None:
                     zipfile.ZIP_STORED,
                     zipfile.ZIP_DEFLATED,
                 ):
-                    logging.warning(
+                    logger.warning(
                         "DOCX entry %r uses unsupported compression type %s",
                         info.filename,
                         info.compress_type,
@@ -150,11 +152,11 @@ def _check_docx_zip_bounds(file_bytes: bytes) -> None:
                     while chunk := entry.read(_DOCX_ZIP_CHUNK_SIZE):
                         total_uncompressed += len(chunk)
                         if total_uncompressed > _MAX_DOCX_UNCOMPRESSED_BYTES:
-                            logging.warning(
+                            logger.warning(
                                 "DOCX uncompressed size exceeds the %d byte limit",
                                 _MAX_DOCX_UNCOMPRESSED_BYTES,
                             )
                             raise ExtractionError("File exceeds processing limits")
     except zipfile.BadZipFile as exc:
-        logging.warning("Failed to parse DOCX: %s", exc)
+        logger.warning("Failed to parse DOCX: %s", exc)
         raise ExtractionError("Unable to read DOCX file") from exc

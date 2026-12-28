@@ -96,9 +96,13 @@ function DocumentRow({
       <div className="flex items-center justify-between gap-4">
         <div>
           <p className="font-medium text-text">{doc.title}</p>
-          <p className="text-sm text-text-muted">{statusText(doc)}</p>
+          <p className="text-sm text-text-muted" aria-live="polite">
+            {statusText(doc)}
+          </p>
           {doc.status === 'failed' && doc.processingError && (
-            <p className="text-sm text-red-600">{doc.processingError}</p>
+            <p className="text-sm text-red-600" role="alert">
+              {doc.processingError}
+            </p>
           )}
         </div>
         <div className="flex items-center gap-2">

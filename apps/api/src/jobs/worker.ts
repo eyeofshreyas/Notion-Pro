@@ -5,6 +5,7 @@ import { processDocumentIngestJob } from './documentIngest.job.js';
 import { processNoteIngestJob } from './noteIngest.job.js';
 import { LocalFileStorage } from '../modules/documents/document.storage.js';
 import { Document } from '../modules/documents/document.model.js';
+import { logger } from '../lib/logger.js';
 
 export function createWorker(env: AppEnv): Worker {
   // BullMQ requires maxRetriesPerRequest: null on a Worker's connection.
@@ -42,7 +43,7 @@ export function createWorker(env: AppEnv): Worker {
       if (!job || job.attemptsMade < (job.opts.attempts ?? 1)) return;
       const safeError =
         err instanceof Error ? { name: err.name, message: err.message } : { value: String(err) };
-      console.error('[worker] document ingest job failed after all attempts', safeError);
+      logger.error(safeError, '[worker] document ingest job failed after all attempts');
       await Document.updateOne(
         { _id: job.data.documentId },
         {
@@ -59,7 +60,7 @@ export function createWorker(env: AppEnv): Worker {
         handlerErr instanceof Error
           ? { name: handlerErr.name, message: handlerErr.message }
           : { value: String(handlerErr) };
-      console.error('[worker] failed to record exhausted-retry failure', safeHandlerError);
+      logger.error(safeHandlerError, '[worker] failed to record exhausted-retry failure');
     }
   });
   return worker;

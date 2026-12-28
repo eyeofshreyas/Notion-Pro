@@ -79,6 +79,63 @@ test('an active note POSTs its current title/plainText to the ingest endpoint', 
     title: 'T',
     plain_text: 'hi',
   });
+  // No staleness recheck needed (and no extra DELETE call) when the note is
+  // still active by the time the response lands.
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+});
+
+test('a note trashed while the ingest request was in flight has its fresh vectors cleaned up', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'w1',
+    content: {},
+    plainText: 'hi',
+    status: 'active',
+  });
+  const fetchImpl = vi.fn().mockImplementation(async (_url: string, opts: { method?: string }) => {
+    if (opts.method === 'DELETE') {
+      return new Response(null, { status: 200 });
+    }
+    // Simulates a workspace/account delete (or a direct trash) landing
+    // between this job's pre-flight check and the AI service's response.
+    await Note.updateOne({ _id: note.id }, { $set: { status: 'trashed' } });
+    return new Response(JSON.stringify({ chunk_count: 1 }), { status: 200 });
+  });
+  await processNoteIngestJob(note.id, {
+    aiServiceUrl: 'http://ai',
+    internalServiceSecret: 's',
+    fetchImpl,
+  });
+  expect(fetchImpl).toHaveBeenCalledWith(
+    `http://ai/internal/notes/${note.id}/vectors`,
+    expect.objectContaining({ method: 'DELETE' }),
+  );
+});
+
+test('a note deleted while the ingest request was in flight has its fresh vectors cleaned up', async () => {
+  const note = await Note.create({
+    ownerId: 'u1',
+    workspaceId: 'w1',
+    content: {},
+    plainText: 'hi',
+    status: 'active',
+  });
+  const fetchImpl = vi.fn().mockImplementation(async (_url: string, opts: { method?: string }) => {
+    if (opts.method === 'DELETE') {
+      return new Response(null, { status: 200 });
+    }
+    await Note.deleteOne({ _id: note.id });
+    return new Response(JSON.stringify({ chunk_count: 1 }), { status: 200 });
+  });
+  await processNoteIngestJob(note.id, {
+    aiServiceUrl: 'http://ai',
+    internalServiceSecret: 's',
+    fetchImpl,
+  });
+  expect(fetchImpl).toHaveBeenCalledWith(
+    `http://ai/internal/notes/${note.id}/vectors`,
+    expect.objectContaining({ method: 'DELETE' }),
+  );
 });
 
 test('a 422 response is logged and swallowed, not thrown', async () => {

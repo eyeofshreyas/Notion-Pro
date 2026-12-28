@@ -1,6 +1,7 @@
 import { getWorkspace } from '../workspaces/workspace.service.js';
 import { Note } from '../notes/note.model.js';
 import { Document } from '../documents/document.model.js';
+import { logger } from '../../lib/logger.js';
 
 export interface SearchResultDTO {
   sourceType: 'note' | 'document';
@@ -38,7 +39,7 @@ function truncate(text: string): string {
 // hits, not 500 the whole request.
 function logKeywordError(label: 'note' | 'document', err: unknown): void {
   const safeError = err instanceof Error ? { message: err.message } : { value: String(err) };
-  console.error(`[search] ${label} keyword query failed, degrading to no ${label} hits`, safeError);
+  logger.error(safeError, `[search] ${label} keyword query failed, degrading to no ${label} hits`);
 }
 
 // Isolated so a down/unreachable AI service degrades search to keyword-only
@@ -80,7 +81,7 @@ async function fetchSemanticHits(
   } catch (error) {
     const safeError =
       error instanceof Error ? { message: error.message } : { value: String(error) };
-    console.error('[search] semantic search unavailable, falling back to keyword-only', safeError);
+    logger.error(safeError, '[search] semantic search unavailable, falling back to keyword-only');
     return [];
   }
 }

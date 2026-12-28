@@ -75,3 +75,14 @@ export const aiToolsRateLimiter: RequestHandler = rateLimit({
   legacyHeaders: false,
   handler: rateLimitedHandler,
 });
+
+// ponytail: 10 req / 15 min per IP, same budget as authRateLimiter — a
+// reasonable brute-force/abuse default for irreversible cascading deletes,
+// not a tuned value — revisit if real traffic needs a different threshold.
+export const destructiveActionRateLimiter: RequestHandler = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: rateLimitedHandler,
+});

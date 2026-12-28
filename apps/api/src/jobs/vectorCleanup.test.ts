@@ -54,3 +54,18 @@ test('passes a request timeout to fetch so a hung AI service cannot stall this c
   const [, opts] = fetchMock.mock.calls[0];
   expect(opts.signal).toBeInstanceOf(AbortSignal);
 });
+
+test('deleteDocumentVectors DELETEs the documents vectors endpoint for the given id', async () => {
+  process.env.AI_SERVICE_URL = 'http://ai';
+  process.env.INTERNAL_SERVICE_SECRET = 's';
+  const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+  vi.stubGlobal('fetch', fetchMock);
+
+  const { deleteDocumentVectors } = await import('./vectorCleanup');
+  await deleteDocumentVectors('d1');
+
+  expect(fetchMock).toHaveBeenCalledWith(
+    'http://ai/internal/documents/d1/vectors',
+    expect.objectContaining({ method: 'DELETE', headers: { 'X-Internal-Secret': 's' } }),
+  );
+});
