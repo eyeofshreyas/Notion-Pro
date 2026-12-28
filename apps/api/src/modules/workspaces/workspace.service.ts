@@ -136,6 +136,15 @@ export async function cleanupWorkspaceResources(
   deps: { storage: FileStorage },
 ): Promise<void> {
   const docs = await Document.find({ ownerId, workspaceId });
+
+  // Delete the rows before touching storage/vectors, mirroring
+  // document.service.ts's deleteDocument (and its comment) — otherwise a
+  // document still mid-ingest can have its row survive this loop's own
+  // vector delete, have the in-flight ingest job find that same row still
+  // present and write a normal "completed" status with freshly-upserted
+  // vectors, and then never get cleaned up again once the row disappears.
+  await Document.deleteMany({ ownerId, workspaceId });
+
   for (const doc of docs) {
     await cleanupDocumentArtifacts(doc, {
       storage: deps.storage,
@@ -157,7 +166,6 @@ export async function cleanupWorkspaceResources(
     Quiz.deleteMany({ ownerId, workspaceId }),
     ConceptList.deleteMany({ ownerId, workspaceId }),
   ]);
-  await Document.deleteMany({ ownerId, workspaceId });
 }
 
 export async function deleteWorkspace(

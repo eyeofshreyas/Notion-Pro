@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { AppEnv } from '../../config/env.js';
 import { ok, fail } from '../../lib/apiResponse.js';
 import { requireAuth } from '../auth/auth.middleware.js';
-import { uploadRateLimiter } from '../../middleware/rateLimit.js';
+import { uploadRateLimiter, destructiveActionRateLimiter } from '../../middleware/rateLimit.js';
 import { WorkspaceNotFoundError } from '../workspaces/workspace.service.js';
 import { LocalFileStorage } from './document.storage.js';
 import {
@@ -207,9 +207,9 @@ export function buildDocumentRouter(env: DocumentRouterEnv): Router {
     }
   });
 
-  router.delete('/:id', async (req, res, next) => {
+  router.delete('/:id', destructiveActionRateLimiter, async (req, res, next) => {
     try {
-      await deleteDocument(req.userId!, req.params.id, {
+      await deleteDocument(req.userId!, String(req.params.id), {
         storage,
         deleteVectors: deleteDocumentVectors,
       });

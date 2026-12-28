@@ -72,4 +72,14 @@ export async function processNoteIngestJob(
   if (!response.ok) {
     throw new Error(`note ingest request failed with status ${response.status}`);
   }
+
+  // The row may have been deleted or trashed while this request was in
+  // flight (a workspace/account delete, or the user trashing the note
+  // mid-ingest) — the AI service has already upserted vectors for it by the
+  // time this response lands, so re-check and clean those up rather than
+  // leaving them orphaned. Mirrors documentIngest.job.ts's stillExists check.
+  const current = await Note.findById(noteId);
+  if (!current || current.status === 'trashed') {
+    await deleteVectors(noteId, deps);
+  }
 }

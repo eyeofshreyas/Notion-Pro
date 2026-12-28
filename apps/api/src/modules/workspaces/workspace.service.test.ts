@@ -18,6 +18,7 @@ import type { FileStorage } from '../documents/document.storage';
 import { Conversation } from '../conversations/conversation.model';
 import { Message } from '../conversations/message.model';
 import { Summary } from '../ai-tools/summary.model';
+import { deleteDocumentVectors } from '../../jobs/vectorCleanup.js';
 
 vi.mock('../../jobs/vectorCleanup.js', () => ({
   deleteDocumentVectors: vi.fn().mockResolvedValue(undefined),
@@ -247,6 +248,35 @@ test('deleteWorkspace is retry-safe after a partial cleanup failure', async () =
     deleteWorkspace('user-A', ws.id, { storage: new InMemoryFileStorage() }),
   ).resolves.not.toThrow();
   await expect(getWorkspace('user-A', ws.id)).rejects.toThrow(WorkspaceNotFoundError);
+});
+
+test('deleteWorkspace deletes a document row before cleaning up its vectors, so an in-flight ingest job can no longer find it and treat it as a fresh completion', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const storage = new InMemoryFileStorage();
+  const key = await storage.put(Buffer.from('x'));
+  const doc = await Document.create({
+    ownerId: 'user-A',
+    workspaceId: ws.id,
+    title: 'T',
+    originalFileName: 'f.pdf',
+    mimeType: 'application/pdf',
+    sizeBytes: 1,
+    storageKey: key,
+    status: 'processing',
+    chunkCount: 0,
+  });
+
+  vi.mocked(deleteDocumentVectors).mockImplementationOnce(async (documentId: string) => {
+    // By the time vector cleanup runs, the row must already be gone — that's
+    // what lets a concurrent, in-flight ingest job's own staleness check
+    // (documentIngest.job.ts's `stillExists`) catch the race instead of
+    // writing a "completed" status with vectors this cleanup already missed.
+    expect(await Document.exists({ _id: documentId })).toBeNull();
+  });
+
+  await deleteWorkspace('user-A', ws.id, { storage });
+
+  expect(deleteDocumentVectors).toHaveBeenCalledWith(doc._id.toString());
 });
 
 test('forceDeleteWorkspace deletes a workspace that still has notes, including the notes', async () => {
