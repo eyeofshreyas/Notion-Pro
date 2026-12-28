@@ -1,0 +1,270 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useListWorkspacesQuery, type WorkspaceDTO } from '../../services/workspacesApi';
+import { useListNotesQuery, useCreateNoteMutation, type NoteDTO } from '../../services/notesApi';
+import { useListDocumentsQuery, type DocumentDTO } from '../../services/documentsApi';
+import { useListConversationsQuery, type ConversationDTO } from '../../services/conversationsApi';
+import { Button } from '../../components/ui/button';
+
+const MAX_ROWS = 5;
+
+function pickDefaultWorkspaceId(items: WorkspaceDTO[]): string | null {
+  if (items.length === 0) return null;
+  return items.reduce((latest, item) => (item.updatedAt > latest.updatedAt ? item : latest)).id;
+}
+
+function noteEditorHref(workspaceId: string, noteId: string): string {
+  return `/workspaces/${workspaceId}/notes/${noteId}`;
+}
+
+function chatThreadHref(workspaceId: string, conversationId: string): string {
+  return `/workspaces/${workspaceId}/chat/${conversationId}`;
+}
+
+function documentStatusText(doc: DocumentDTO): string {
+  return doc.status === 'processing' ? 'processing...' : doc.status;
+}
+
+function Section({
+  title,
+  isLoading,
+  error,
+  onRetry,
+  isEmpty,
+  emptyMessage,
+  children,
+}: {
+  title: string;
+  isLoading: boolean;
+  error: unknown;
+  onRetry: () => void;
+  isEmpty: boolean;
+  emptyMessage: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-2 rounded-card border border-border bg-surface p-4">
+      <h2 className="font-medium text-text">{title}</h2>
+      {isLoading && <p className="text-text-muted">Loading…</p>}
+      {!isLoading && error && (
+        <div className="flex items-center gap-2">
+          <p className="text-sm text-red-600" role="alert">
+            Could not load. Try again.
+          </p>
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            Retry
+          </Button>
+        </div>
+      )}
+      {!isLoading && !error && isEmpty && <p className="text-text-muted">{emptyMessage}</p>}
+      {!isLoading && !error && !isEmpty && children}
+    </section>
+  );
+}
+
+export function DashboardPage() {
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
+  const navigate = useNavigate();
+
+  const { data: workspacesData, isLoading: workspacesLoading } = useListWorkspacesQuery();
+
+  // Default to the most-recently-updated workspace exactly once per mount —
+  // guarded by `activeWorkspaceId === null` so a later refetch of the same
+  // query can't silently yank the user back to a different workspace while
+  // they're looking at the one they picked via the switcher.
+  useEffect(() => {
+    if (workspacesData && activeWorkspaceId === null) {
+      setActiveWorkspaceId(pickDefaultWorkspaceId(workspacesData.items));
+    }
+  }, [workspacesData, activeWorkspaceId]);
+
+  const skip = !activeWorkspaceId;
+  const workspaceId = activeWorkspaceId ?? '';
+
+  const {
+    data: recentNotesData,
+    isLoading: recentNotesLoading,
+    error: recentNotesError,
+    refetch: refetchRecentNotes,
+  } = useListNotesQuery({ workspaceId, status: 'active' }, { skip });
+  const {
+    data: favoritesData,
+    isLoading: favoritesLoading,
+    error: favoritesError,
+    refetch: refetchFavorites,
+  } = useListNotesQuery({ workspaceId, isFavorite: true }, { skip });
+  const {
+    data: documentsData,
+    isLoading: documentsLoading,
+    error: documentsError,
+    refetch: refetchDocuments,
+  } = useListDocumentsQuery({ workspaceId, limit: 100 }, { skip });
+  const {
+    data: conversationsData,
+    isLoading: conversationsLoading,
+    error: conversationsError,
+    refetch: refetchConversations,
+  } = useListConversationsQuery({ workspaceId }, { skip });
+
+  const [createNote, { isLoading: isCreatingNote }] = useCreateNoteMutation();
+
+  async function handleCreateNote() {
+    if (!activeWorkspaceId) return;
+    try {
+      const created = await createNote({ workspaceId: activeWorkspaceId, title: 'Untitled' }).unwrap();
+      navigate(noteEditorHref(activeWorkspaceId, created.id));
+    } catch {
+      // No inline error surface for this quick action — same as the rest of
+      // this page, it's read-mostly chrome, not a form.
+    }
+  }
+
+  if (!workspacesLoading && workspacesData?.items.length === 0) {
+    return (
+      <main className="min-h-screen bg-background px-4 py-10">
+        <div className="mx-auto w-full max-w-2xl">
+          <h1 className="mb-6 text-xl font-semibold text-text">Dashboard</h1>
+          <p className="text-text-muted">
+            No workspaces yet —{' '}
+            <Link to="/workspaces" className="text-accent underline">
+              create one
+            </Link>{' '}
+            to get started.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  const workspaces = workspacesData?.items ?? [];
+  const recentNotes: NoteDTO[] = (recentNotesData?.items ?? []).slice(0, MAX_ROWS);
+  const favorites: NoteDTO[] = (favoritesData?.items ?? [])
+    .filter((n) => n.isFavorite)
+    .slice(0, MAX_ROWS);
+  const documents: DocumentDTO[] = (documentsData?.items ?? []).slice(0, MAX_ROWS);
+  const conversations: ConversationDTO[] = (conversationsData?.items ?? []).slice(0, MAX_ROWS);
+
+  return (
+    <main className="min-h-screen bg-background px-4 py-10">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+        <h1 className="text-xl font-semibold text-text">Dashboard</h1>
+
+        <div className="flex items-center gap-3">
+          <select
+            aria-label="Active workspace"
+            value={activeWorkspaceId ?? ''}
+            onChange={(event) => setActiveWorkspaceId(event.target.value)}
+            className="flex h-10 rounded-card border border-border bg-surface px-3 py-2 text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            {workspaces.map((ws) => (
+              <option key={ws.id} value={ws.id}>
+                {ws.name}
+              </option>
+            ))}
+          </select>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!activeWorkspaceId || isCreatingNote}
+            onClick={() => void handleCreateNote()}
+          >
+            + New note
+          </Button>
+          {activeWorkspaceId && (
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/workspaces/${activeWorkspaceId}/documents`}>Upload</Link>
+            </Button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Section
+            title="Recent notes"
+            isLoading={recentNotesLoading}
+            error={recentNotesError}
+            onRetry={() => void refetchRecentNotes()}
+            isEmpty={recentNotes.length === 0}
+            emptyMessage="Nothing here yet"
+          >
+            <ul className="flex flex-col gap-1">
+              {recentNotes.map((n) => (
+                <li key={n.id}>
+                  <Link
+                    to={noteEditorHref(activeWorkspaceId ?? '', n.id)}
+                    className="text-sm text-text hover:underline"
+                  >
+                    {n.title}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Section>
+
+          <Section
+            title="Favorites"
+            isLoading={favoritesLoading}
+            error={favoritesError}
+            onRetry={() => void refetchFavorites()}
+            isEmpty={favorites.length === 0}
+            emptyMessage="Nothing here yet"
+          >
+            <ul className="flex flex-col gap-1">
+              {favorites.map((n) => (
+                <li key={n.id}>
+                  <Link
+                    to={noteEditorHref(activeWorkspaceId ?? '', n.id)}
+                    className="text-sm text-text hover:underline"
+                  >
+                    {n.title}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Section>
+
+          <Section
+            title="Recent documents"
+            isLoading={documentsLoading}
+            error={documentsError}
+            onRetry={() => void refetchDocuments()}
+            isEmpty={documents.length === 0}
+            emptyMessage="Nothing here yet"
+          >
+            <ul className="flex flex-col gap-1">
+              {documents.map((d) => (
+                <li key={d.id} className="text-sm text-text">
+                  <Link to={`/workspaces/${activeWorkspaceId}/documents`} className="hover:underline">
+                    {d.title}
+                  </Link>{' '}
+                  <span className="text-text-muted">{documentStatusText(d)}</span>
+                </li>
+              ))}
+            </ul>
+          </Section>
+
+          <Section
+            title="Recent conversations"
+            isLoading={conversationsLoading}
+            error={conversationsError}
+            onRetry={() => void refetchConversations()}
+            isEmpty={conversations.length === 0}
+            emptyMessage="Nothing here yet"
+          >
+            <ul className="flex flex-col gap-1">
+              {conversations.map((c) => (
+                <li key={c.id}>
+                  <Link
+                    to={chatThreadHref(activeWorkspaceId ?? '', c.id)}
+                    className="text-sm text-text hover:underline"
+                  >
+                    {c.title}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        </div>
+      </div>
+    </main>
+  );
+}
