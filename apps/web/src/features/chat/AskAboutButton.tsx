@@ -6,6 +6,7 @@ import {
 } from '../../services/conversationsApi';
 import type { AppDispatch } from '../../store/store';
 import { Button } from '../../components/ui/button';
+import { ChatIcon } from '../../components/icons';
 
 // Always a fresh single-source-scoped conversation — no picker, no "add to
 // existing conversation" option. A note/document row just needs the
@@ -57,8 +58,16 @@ export function AskAboutButton({
       size="sm"
       disabled={isLoading}
       onClick={() => void handleClick()}
+      className="gap-1.5"
     >
-      {isLoading ? 'Starting…' : '💬 Ask AI about this'}
+      {isLoading ? (
+        'Starting…'
+      ) : (
+        <>
+          <ChatIcon className="shrink-0" />
+          Ask AI about this
+        </>
+      )}
     </Button>
   );
 }

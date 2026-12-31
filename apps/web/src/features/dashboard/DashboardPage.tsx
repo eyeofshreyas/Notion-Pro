@@ -5,6 +5,7 @@ import { useListNotesQuery, useCreateNoteMutation, type NoteDTO } from '../../se
 import { useListDocumentsQuery, type DocumentDTO } from '../../services/documentsApi';
 import { useListConversationsQuery, type ConversationDTO } from '../../services/conversationsApi';
 import { Button } from '../../components/ui/button';
+import { ChatIcon, FolderIcon, PageIcon, StarIcon } from '../../components/icons';
 
 const MAX_ROWS = 5;
 
@@ -35,7 +36,7 @@ function Section({
   emptyMessage,
   children,
 }: {
-  icon: string;
+  icon: ReactNode;
   title: string;
   isLoading: boolean;
   error: unknown;
@@ -47,7 +48,7 @@ function Section({
   return (
     <section className="flex flex-col gap-2 rounded-card border border-border bg-surface p-4">
       <h2 className="flex items-center gap-1.5 font-medium text-text">
-        <span aria-hidden="true">{icon}</span>
+        {icon}
         <span>{title}</span>
       </h2>
       {isLoading && <p className="text-text-muted">Loading…</p>}
@@ -212,7 +213,7 @@ export function DashboardPage() {
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Section
-            icon="📝"
+            icon={<PageIcon className="shrink-0 text-text-muted" />}
             title="Recent notes"
             isLoading={workspacesLoading || recentNotesLoading}
             error={recentNotesError}
@@ -235,7 +236,7 @@ export function DashboardPage() {
           </Section>
 
           <Section
-            icon="⭐"
+            icon={<StarIcon className="shrink-0 text-text-muted" />}
             title="Favorites"
             isLoading={workspacesLoading || favoritesLoading}
             error={favoritesError}
@@ -258,7 +259,7 @@ export function DashboardPage() {
           </Section>
 
           <Section
-            icon="🗂️"
+            icon={<FolderIcon className="shrink-0 text-text-muted" />}
             title="Recent documents"
             isLoading={workspacesLoading || documentsLoading}
             error={documentsError}
@@ -282,7 +283,7 @@ export function DashboardPage() {
           </Section>
 
           <Section
-            icon="💬"
+            icon={<ChatIcon className="shrink-0 text-text-muted" />}
             title="Recent conversations"
             isLoading={workspacesLoading || conversationsLoading}
             error={conversationsError}

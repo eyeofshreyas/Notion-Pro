@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useListNotesQuery, useCreateNoteMutation, type NoteDTO } from '../../services/notesApi';
 import { Button } from '../../components/ui/button';
+import { ChatIcon, FolderIcon, PageIcon, TrashIcon } from '../../components/icons';
 
 // Absolute paths rather than relative `<Link to={note.id}>`: NotesSidebar is
 // rendered once, inside NotesLayout, which is itself the element for the
@@ -22,19 +23,6 @@ function buildChildrenMap(items: NoteDTO[]): Map<string, NoteDTO[]> {
     map.set(note.parentId, siblings);
   }
   return map;
-}
-
-// A plain, undecorated page glyph — every row gets one, the same way every
-// Notion page does by default before a custom icon is set. `aria-hidden`
-// keeps it out of the row's accessible name, and it's wrapped separately
-// from the title so the title text itself still matches exactly by itself
-// (tests assert on the title alone, e.g. `getByText('Parent')`).
-function PageGlyph() {
-  return (
-    <span aria-hidden="true" className="text-xs">
-      📄
-    </span>
-  );
 }
 
 function NoteTreeItem({
@@ -76,7 +64,7 @@ function NoteTreeItem({
           to={noteHref(workspaceId, note.id)}
           className="flex min-w-0 flex-1 items-center gap-1.5 rounded-card px-1 py-1 text-sm text-text hover:bg-accent-soft"
         >
-          <PageGlyph />
+          <PageIcon className="shrink-0 text-text-muted" />
           <span className="truncate">{note.title}</span>
         </Link>
         <button
@@ -197,7 +185,7 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
                   to={noteHref(workspaceId, note.id)}
                   className="flex items-center gap-1.5 rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft"
                 >
-                  <PageGlyph />
+                  <PageIcon className="shrink-0 text-text-muted" />
                   <span className="truncate">{note.title}</span>
                 </Link>
               </li>
@@ -236,21 +224,21 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
           to={`/workspaces/${workspaceId}/chat`}
           className="flex items-center gap-1.5 rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
         >
-          <span aria-hidden="true">💬</span>
+          <ChatIcon className="shrink-0" />
           <span>Chat</span>
         </Link>
         <Link
           to={`/workspaces/${workspaceId}/documents`}
           className="flex items-center gap-1.5 rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
         >
-          <span aria-hidden="true">🗂️</span>
+          <FolderIcon className="shrink-0" />
           <span>Documents</span>
         </Link>
         <Link
           to={`/workspaces/${workspaceId}/trash`}
           className="flex items-center gap-1.5 rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
         >
-          <span aria-hidden="true">🗑️</span>
+          <TrashIcon className="shrink-0" />
           <span>Trash</span>
         </Link>
       </div>

@@ -111,7 +111,7 @@ test('creates a conversation scoped to just this source and navigates to its thr
 
   renderButton();
 
-  fireEvent.click(screen.getByRole('button', { name: '💬 Ask AI about this' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Ask AI about this' }));
 
   expect(await screen.findByText('conversationId:c9')).toBeInTheDocument();
 
@@ -136,7 +136,7 @@ test('shows an inline error if conversation creation fails', async () => {
 
   renderButton();
 
-  fireEvent.click(screen.getByRole('button', { name: '💬 Ask AI about this' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Ask AI about this' }));
 
   expect(await screen.findByText('Could not start a conversation. Try again.')).toBeInTheDocument();
 

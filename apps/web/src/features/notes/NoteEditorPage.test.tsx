@@ -318,7 +318,7 @@ test('renders the Ask AI about this shortcut for the loaded note', async () => {
     </Provider>,
   );
 
-  expect(await screen.findByRole('button', { name: '💬 Ask AI about this' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Ask AI about this' })).toBeInTheDocument();
 });
 
 test('shows an inline error below the button row when starting a conversation fails, without navigating', async () => {
@@ -354,7 +354,7 @@ test('shows an inline error below the button row when starting a conversation fa
     </Provider>,
   );
 
-  const askButton = await screen.findByRole('button', { name: '💬 Ask AI about this' });
+  const askButton = await screen.findByRole('button', { name: 'Ask AI about this' });
   fireEvent.click(askButton);
 
   const errorMessage = await screen.findByText('Could not start a conversation. Try again.');
