@@ -26,6 +26,7 @@ function documentStatusText(doc: DocumentDTO): string {
 }
 
 function Section({
+  icon,
   title,
   isLoading,
   error,
@@ -34,6 +35,7 @@ function Section({
   emptyMessage,
   children,
 }: {
+  icon: string;
   title: string;
   isLoading: boolean;
   error: unknown;
@@ -44,7 +46,10 @@ function Section({
 }) {
   return (
     <section className="flex flex-col gap-2 rounded-card border border-border bg-surface p-4">
-      <h2 className="font-medium text-text">{title}</h2>
+      <h2 className="flex items-center gap-1.5 font-medium text-text">
+        <span aria-hidden="true">{icon}</span>
+        <span>{title}</span>
+      </h2>
       {isLoading && <p className="text-text-muted">Loading…</p>}
       {!isLoading && !!error && (
         <div className="flex items-center gap-2">
@@ -207,6 +212,7 @@ export function DashboardPage() {
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Section
+            icon="📝"
             title="Recent notes"
             isLoading={workspacesLoading || recentNotesLoading}
             error={recentNotesError}
@@ -229,6 +235,7 @@ export function DashboardPage() {
           </Section>
 
           <Section
+            icon="⭐"
             title="Favorites"
             isLoading={workspacesLoading || favoritesLoading}
             error={favoritesError}
@@ -251,6 +258,7 @@ export function DashboardPage() {
           </Section>
 
           <Section
+            icon="🗂️"
             title="Recent documents"
             isLoading={workspacesLoading || documentsLoading}
             error={documentsError}
@@ -274,6 +282,7 @@ export function DashboardPage() {
           </Section>
 
           <Section
+            icon="💬"
             title="Recent conversations"
             isLoading={workspacesLoading || conversationsLoading}
             error={conversationsError}

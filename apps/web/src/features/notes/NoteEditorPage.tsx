@@ -1,10 +1,11 @@
-import { useRef, useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query/react';
 import type { ApiResponse } from '@notion-pro/shared-types';
 import {
   useGetNoteQuery,
+  useListNotesQuery,
   useUpdateNoteMutation,
   useToggleFavoriteMutation,
   useArchiveNoteMutation,
@@ -20,6 +21,24 @@ import { AskAboutButton } from '../chat/AskAboutButton';
 import { NoteEditor } from './NoteEditor';
 
 const CONFLICT_MESSAGE = 'This page changed elsewhere — reload to continue editing';
+
+// Builds the chain from (but not including) the current note up to its
+// root ancestor, for a Notion-style breadcrumb above the title. A note
+// whose parent fell out of the active-status list (archived/trashed, no
+// cascade) just truncates the chain early rather than erroring.
+function buildAncestors(parentId: string | null, byId: Map<string, NoteDTO>): NoteDTO[] {
+  const chain: NoteDTO[] = [];
+  const seen = new Set<string>();
+  let currentId = parentId;
+  while (currentId && !seen.has(currentId)) {
+    const current = byId.get(currentId);
+    if (!current) break;
+    seen.add(currentId);
+    chain.unshift(current);
+    currentId = current.parentId;
+  }
+  return chain;
+}
 
 // A failed `updateNote(...).unwrap()` call throws RTK Query's own error
 // shape, not whatever `notesApi.ts`'s `unwrap()` throws internally — that
@@ -67,6 +86,27 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
   const [content, setContent] = useState(note.content);
   const [tags, setTags] = useState(note.tags);
   const [isFavorite, setIsFavorite] = useState(note.isFavorite);
+
+  // Same query NotesSidebar already runs for this workspace — RTK Query
+  // dedupes identical args against its existing subscription, so this is a
+  // cache read in practice, not a second network round trip. Skipped
+  // whenever workspaceId isn't present (e.g. this component rendered
+  // outside its normal route) rather than firing with an empty id.
+  const { data: activeNotesData } = useListNotesQuery(
+    { workspaceId: workspaceId ?? '', status: 'active' },
+    { skip: !workspaceId },
+  );
+  const notesById = useMemo(() => {
+    const map = new Map<string, NoteDTO>();
+    for (const item of activeNotesData?.items ?? []) {
+      map.set(item.id, item);
+    }
+    return map;
+  }, [activeNotesData]);
+  const ancestors = useMemo(
+    () => buildAncestors(note.parentId, notesById),
+    [note.parentId, notesById],
+  );
 
   // Tracked locally rather than through the RTK Query cache: this form
   // already lives and dies with one note (remounted via the `key` above), so
@@ -178,6 +218,24 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {workspaceId && ancestors.length > 0 && (
+        <nav
+          aria-label="Breadcrumb"
+          className="flex flex-wrap items-center gap-1 text-sm text-text-muted"
+        >
+          {ancestors.map((ancestor, index) => (
+            <span key={ancestor.id} className="flex items-center gap-1">
+              {index > 0 && <span aria-hidden="true">›</span>}
+              <Link
+                to={`/workspaces/${workspaceId}/notes/${ancestor.id}`}
+                className="hover:text-text hover:underline"
+              >
+                {ancestor.title}
+              </Link>
+            </span>
+          ))}
+        </nav>
+      )}
       <div className="flex items-start justify-between gap-4">
         <Input
           value={title}

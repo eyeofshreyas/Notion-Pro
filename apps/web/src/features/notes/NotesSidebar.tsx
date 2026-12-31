@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useListNotesQuery, useCreateNoteMutation, type NoteDTO } from '../../services/notesApi';
 import { Button } from '../../components/ui/button';
@@ -24,40 +24,72 @@ function buildChildrenMap(items: NoteDTO[]): Map<string, NoteDTO[]> {
   return map;
 }
 
+// A plain, undecorated page glyph — every row gets one, the same way every
+// Notion page does by default before a custom icon is set. `aria-hidden`
+// keeps it out of the row's accessible name, and it's wrapped separately
+// from the title so the title text itself still matches exactly by itself
+// (tests assert on the title alone, e.g. `getByText('Parent')`).
+function PageGlyph() {
+  return (
+    <span aria-hidden="true" className="text-xs">
+      📄
+    </span>
+  );
+}
+
 function NoteTreeItem({
   note,
   workspaceId,
   childrenMap,
   onCreateChild,
   isCreatingChild,
+  collapsed,
+  onToggleCollapsed,
 }: {
   note: NoteDTO;
   workspaceId: string;
   childrenMap: Map<string, NoteDTO[]>;
   onCreateChild: (parentId: string) => void;
   isCreatingChild: boolean;
+  collapsed: Set<string>;
+  onToggleCollapsed: (noteId: string) => void;
 }) {
   const children = childrenMap.get(note.id) ?? [];
+  const hasChildren = children.length > 0;
+  const isCollapsed = collapsed.has(note.id);
   return (
     <li>
-      <div className="flex items-center gap-1">
+      <div className="group flex items-center gap-1">
+        <button
+          type="button"
+          aria-label={isCollapsed ? `Expand ${note.title}` : `Collapse ${note.title}`}
+          aria-hidden={!hasChildren}
+          tabIndex={hasChildren ? 0 : -1}
+          onClick={() => onToggleCollapsed(note.id)}
+          className={`flex h-5 w-4 shrink-0 items-center justify-center text-[10px] text-text-muted ${
+            hasChildren ? '' : 'invisible'
+          }`}
+        >
+          {isCollapsed ? '▸' : '▾'}
+        </button>
         <Link
           to={noteHref(workspaceId, note.id)}
-          className="block flex-1 rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft"
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-card px-1 py-1 text-sm text-text hover:bg-accent-soft"
         >
-          {note.title}
+          <PageGlyph />
+          <span className="truncate">{note.title}</span>
         </Link>
         <button
           type="button"
           aria-label={`New sub-page under ${note.title}`}
           disabled={isCreatingChild}
           onClick={() => onCreateChild(note.id)}
-          className="rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text disabled:opacity-50"
+          className="rounded-card px-2 py-1 text-sm text-text-muted opacity-0 hover:bg-accent-soft hover:text-text focus-visible:opacity-100 disabled:opacity-50 group-hover:opacity-100"
         >
           +
         </button>
       </div>
-      {children.length > 0 && (
+      {hasChildren && !isCollapsed && (
         <ul className="ml-4 flex flex-col gap-1">
           {children.map((child) => (
             <NoteTreeItem
@@ -67,6 +99,8 @@ function NoteTreeItem({
               childrenMap={childrenMap}
               onCreateChild={onCreateChild}
               isCreatingChild={isCreatingChild}
+              collapsed={collapsed}
+              onToggleCollapsed={onToggleCollapsed}
             />
           ))}
         </ul>
@@ -88,6 +122,22 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
   const { data: favoritesData } = useListNotesQuery({ workspaceId, isFavorite: true });
   const [createNote, { isLoading: isCreating, error: createError }] = useCreateNoteMutation();
   const navigate = useNavigate();
+
+  // Every note starts expanded — only collapsing is tracked, so a freshly
+  // created sub-page is visible under its parent without needing to also
+  // seed this set on create.
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  function toggleCollapsed(noteId: string) {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(noteId)) {
+        next.delete(noteId);
+      } else {
+        next.add(noteId);
+      }
+      return next;
+    });
+  }
 
   const childrenMap = useMemo(() => buildChildrenMap(data?.items ?? []), [data]);
   const roots = useMemo(() => {
@@ -145,9 +195,10 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
               <li key={note.id}>
                 <Link
                   to={noteHref(workspaceId, note.id)}
-                  className="block rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft"
+                  className="flex items-center gap-1.5 rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft"
                 >
-                  {note.title}
+                  <PageGlyph />
+                  <span className="truncate">{note.title}</span>
                 </Link>
               </li>
             ))}
@@ -174,6 +225,8 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
             childrenMap={childrenMap}
             onCreateChild={(parentId) => void createAndNavigate(parentId)}
             isCreatingChild={isCreating}
+            collapsed={collapsed}
+            onToggleCollapsed={toggleCollapsed}
           />
         ))}
       </ul>
@@ -181,21 +234,24 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
       <div className="mt-auto flex flex-col gap-1">
         <Link
           to={`/workspaces/${workspaceId}/chat`}
-          className="rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
+          className="flex items-center gap-1.5 rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
         >
-          Chat
+          <span aria-hidden="true">💬</span>
+          <span>Chat</span>
         </Link>
         <Link
           to={`/workspaces/${workspaceId}/documents`}
-          className="rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
+          className="flex items-center gap-1.5 rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
         >
-          Documents
+          <span aria-hidden="true">🗂️</span>
+          <span>Documents</span>
         </Link>
         <Link
           to={`/workspaces/${workspaceId}/trash`}
-          className="rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
+          className="flex items-center gap-1.5 rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
         >
-          Trash
+          <span aria-hidden="true">🗑️</span>
+          <span>Trash</span>
         </Link>
       </div>
     </nav>
