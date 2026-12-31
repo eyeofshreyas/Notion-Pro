@@ -33,4 +33,5 @@ test('Note document with empty plainText and title saves without validation erro
   expect(doc.title).toBe('');
   expect(doc.plainText).toBe('');
   expect(doc.status).toBe('active');
+  expect(doc.icon).toBeNull();
 });

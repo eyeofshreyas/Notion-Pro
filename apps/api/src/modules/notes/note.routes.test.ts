@@ -195,6 +195,56 @@ test('PATCH with content but no contentVersion is rejected as a validation error
     .expect(400);
 });
 
+test('PATCH can set and clear a note icon', async () => {
+  const app = buildApp();
+  const token = await registerAndLogin(app, 'icon@example.com');
+  const ws = await request(app)
+    .post('/api/v1/workspaces')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ name: 'WS' })
+    .expect(201);
+  const note = await request(app)
+    .post('/api/v1/notes')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ workspaceId: ws.body.data.id, title: 'T' })
+    .expect(201);
+
+  const withIcon = await request(app)
+    .patch(`/api/v1/notes/${note.body.data.id}`)
+    .set('Authorization', `Bearer ${token}`)
+    .send({ icon: '📚' })
+    .expect(200);
+  expect(withIcon.body.data.icon).toBe('📚');
+
+  const cleared = await request(app)
+    .patch(`/api/v1/notes/${note.body.data.id}`)
+    .set('Authorization', `Bearer ${token}`)
+    .send({ icon: null })
+    .expect(200);
+  expect(cleared.body.data.icon).toBeNull();
+});
+
+test('PATCH rejects an icon longer than the cap as a validation error', async () => {
+  const app = buildApp();
+  const token = await registerAndLogin(app, 'longicon@example.com');
+  const ws = await request(app)
+    .post('/api/v1/workspaces')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ name: 'WS' })
+    .expect(201);
+  const note = await request(app)
+    .post('/api/v1/notes')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ workspaceId: ws.body.data.id, title: 'T' })
+    .expect(201);
+
+  await request(app)
+    .patch(`/api/v1/notes/${note.body.data.id}`)
+    .set('Authorization', `Bearer ${token}`)
+    .send({ icon: 'x'.repeat(33) })
+    .expect(400);
+});
+
 test('PATCH with an empty body is rejected as a validation error', async () => {
   const app = buildApp();
   const token = await registerAndLogin(app, 'empty@example.com');

@@ -17,8 +17,10 @@ import { useAutosave, type AutosaveStatus } from '../../hooks/useAutosave';
 import type { AppDispatch } from '../../store/store';
 import { Input } from '../../components/ui/input';
 import { Button } from '../../components/ui/button';
+import { PageIcon, TagIcon } from '../../components/icons';
 import { AskAboutButton } from '../chat/AskAboutButton';
 import { NoteEditor } from './NoteEditor';
+import { NoteIconPicker } from './NoteIconPicker';
 
 const CONFLICT_MESSAGE = 'This page changed elsewhere — reload to continue editing';
 
@@ -83,9 +85,24 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
 
   const [updateNote] = useUpdateNoteMutation();
   const [title, setTitle] = useState(note.title);
+  const [icon, setIcon] = useState(note.icon);
   const [content, setContent] = useState(note.content);
   const [tags, setTags] = useState(note.tags);
   const [isFavorite, setIsFavorite] = useState(note.isFavorite);
+
+  // Icon changes are discrete picks, not continuous typing, so they save
+  // immediately like the favorite toggle below rather than going through
+  // the title/content autosave debounce.
+  const [updateIcon, { isLoading: isSavingIcon, error: iconError }] = useUpdateNoteMutation();
+  async function handleIconChange(nextIcon: string | null) {
+    try {
+      const saved = await updateIcon({ id: note.id, icon: nextIcon }).unwrap();
+      setIcon(saved.icon);
+      refreshSidebarLists(dispatch, workspaceId);
+    } catch {
+      // `iconError` below surfaces the failure.
+    }
+  }
 
   // Same query NotesSidebar already runs for this workspace — RTK Query
   // dedupes identical args against its existing subscription, so this is a
@@ -221,21 +238,32 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
       {workspaceId && ancestors.length > 0 && (
         <nav
           aria-label="Breadcrumb"
-          className="flex flex-wrap items-center gap-1 text-sm text-text-muted"
+          className="flex flex-wrap items-center gap-1.5 text-sm text-text-muted"
         >
           {ancestors.map((ancestor, index) => (
-            <span key={ancestor.id} className="flex items-center gap-1">
-              {index > 0 && <span aria-hidden="true">›</span>}
+            <span key={ancestor.id} className="flex items-center gap-1.5">
+              {index > 0 && <span aria-hidden="true">/</span>}
               <Link
                 to={`/workspaces/${workspaceId}/notes/${ancestor.id}`}
-                className="hover:text-text hover:underline"
+                className="flex items-center gap-1 hover:text-text hover:underline"
               >
+                {ancestor.icon ? (
+                  <span aria-hidden="true">{ancestor.icon}</span>
+                ) : (
+                  <PageIcon className="shrink-0" />
+                )}
                 {ancestor.title}
               </Link>
             </span>
           ))}
         </nav>
       )}
+      <NoteIconPicker
+        icon={icon}
+        disabled={isSavingIcon}
+        onChange={(nextIcon) => void handleIconChange(nextIcon)}
+      />
+      {iconError && <p className="text-xs text-danger">Could not update icon. Try again.</p>}
       <div className="flex items-start justify-between gap-4">
         <Input
           value={title}
@@ -333,13 +361,15 @@ function TagEditor({
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      {tags.length === 0 ? (
-        <p className="text-xs text-text-muted">No tags yet</p>
-      ) : (
-        <ul className="flex flex-wrap gap-2">
+    <div className="flex items-start gap-3 text-sm">
+      <div className="flex h-8 w-20 shrink-0 items-center gap-1.5 text-text-muted">
+        <TagIcon className="shrink-0" />
+        <span>Tags</span>
+      </div>
+      <div className="flex flex-1 flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {tags.map((tag) => (
-            <li
+            <span
               key={tag}
               className="inline-flex items-center gap-1 rounded-card bg-accent-soft px-2 py-1 text-xs text-text"
             >
@@ -352,23 +382,25 @@ function TagEditor({
               >
                 ×
               </button>
-            </li>
+            </span>
           ))}
-        </ul>
-      )}
-      <form onSubmit={handleAdd} className="flex items-center gap-2">
-        <Input
-          aria-label="Add tag"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder="Add a tag"
-          className="h-8 w-40 text-sm"
-        />
-        <Button type="submit" variant="outline" size="sm" disabled={isSaving}>
-          {isSaving ? 'Saving…' : 'Add'}
-        </Button>
-      </form>
-      {error ? <p className="text-xs text-danger">Could not update tags. Try again.</p> : null}
+          <form onSubmit={handleAdd} className="flex items-center gap-2">
+            <Input
+              aria-label="Add tag"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder={tags.length === 0 ? 'No tags yet' : 'Add a tag'}
+              className="h-8 w-36 border-none bg-transparent px-1 text-sm shadow-none focus-visible:ring-0"
+            />
+            {draft && (
+              <Button type="submit" variant="outline" size="sm" disabled={isSaving}>
+                {isSaving ? 'Saving…' : 'Add'}
+              </Button>
+            )}
+          </form>
+        </div>
+        {error ? <p className="text-xs text-danger">Could not update tags. Try again.</p> : null}
+      </div>
     </div>
   );
 }

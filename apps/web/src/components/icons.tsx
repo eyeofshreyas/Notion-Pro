@@ -61,3 +61,12 @@ export function StarIcon({ className }: IconProps) {
     </svg>
   );
 }
+
+export function TagIcon({ className }: IconProps) {
+  return (
+    <svg {...SHARED} aria-hidden="true" className={className}>
+      <path d="M2.25 2.75h4.69c.2 0 .39.08.53.22l6.06 6.06a.75.75 0 0 1 0 1.06l-4.69 4.69a.75.75 0 0 1-1.06 0L1.72 8.72a.75.75 0 0 1-.22-.53V3.5a.75.75 0 0 1 .75-.75Z" />
+      <circle cx="4.75" cy="5.25" r="0.75" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}

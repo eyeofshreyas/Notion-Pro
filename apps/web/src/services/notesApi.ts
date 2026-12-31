@@ -8,6 +8,7 @@ export interface NoteDTO {
   workspaceId: string;
   parentId: string | null;
   title: string;
+  icon: string | null;
   content: Record<string, unknown>;
   plainText: string;
   tags: string[];
@@ -38,6 +39,7 @@ interface CreateNoteRequest {
 interface UpdateNoteRequest {
   id: string;
   title?: string;
+  icon?: string | null;
   content?: Record<string, unknown>;
   contentVersion?: number;
   parentId?: string | null;

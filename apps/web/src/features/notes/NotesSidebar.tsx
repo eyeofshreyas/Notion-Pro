@@ -25,6 +25,18 @@ function buildChildrenMap(items: NoteDTO[]): Map<string, NoteDTO[]> {
   return map;
 }
 
+// A note's own custom icon when it has one, else the generic page glyph —
+// every row needs one or the other, never neither.
+function NoteGlyph({ icon }: { icon: string | null }) {
+  return icon ? (
+    <span aria-hidden="true" className="shrink-0 text-xs leading-none">
+      {icon}
+    </span>
+  ) : (
+    <PageIcon className="shrink-0 text-text-muted" />
+  );
+}
+
 function NoteTreeItem({
   note,
   workspaceId,
@@ -55,7 +67,9 @@ function NoteTreeItem({
           tabIndex={hasChildren ? 0 : -1}
           onClick={() => onToggleCollapsed(note.id)}
           className={`flex h-5 w-4 shrink-0 items-center justify-center text-[10px] text-text-muted ${
-            hasChildren ? '' : 'invisible'
+            hasChildren
+              ? 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100'
+              : 'invisible'
           }`}
         >
           {isCollapsed ? '▸' : '▾'}
@@ -64,7 +78,7 @@ function NoteTreeItem({
           to={noteHref(workspaceId, note.id)}
           className="flex min-w-0 flex-1 items-center gap-1.5 rounded-card px-1 py-1 text-sm text-text hover:bg-accent-soft"
         >
-          <PageIcon className="shrink-0 text-text-muted" />
+          <NoteGlyph icon={note.icon} />
           <span className="truncate">{note.title}</span>
         </Link>
         <button
@@ -185,7 +199,7 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
                   to={noteHref(workspaceId, note.id)}
                   className="flex items-center gap-1.5 rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft"
                 >
-                  <PageIcon className="shrink-0 text-text-muted" />
+                  <NoteGlyph icon={note.icon} />
                   <span className="truncate">{note.title}</span>
                 </Link>
               </li>

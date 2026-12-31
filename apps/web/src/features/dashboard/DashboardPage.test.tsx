@@ -40,6 +40,7 @@ function note(id: string, title: string, isFavorite: boolean) {
     workspaceId: 'ws',
     parentId: null,
     title,
+    icon: null,
     content: {},
     plainText: '',
     tags: [],
