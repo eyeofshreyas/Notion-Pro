@@ -70,3 +70,42 @@ export function TagIcon({ className }: IconProps) {
     </svg>
   );
 }
+
+export function LinkIcon({ className }: IconProps) {
+  return (
+    <svg {...SHARED} aria-hidden="true" className={className}>
+      <path d="M6.5 9.5l3-3" />
+      <path d="M7 4.25l1.1-1.1a2.5 2.5 0 0 1 3.54 3.54L10.5 7.8" />
+      <path d="M9 11.75l-1.1 1.1a2.5 2.5 0 0 1-3.54-3.54L5.5 8.2" />
+    </svg>
+  );
+}
+
+export function PlusIcon({ className }: IconProps) {
+  return (
+    <svg {...SHARED} aria-hidden="true" className={className}>
+      <path d="M8 3v10M3 8h10" />
+    </svg>
+  );
+}
+
+// Two columns of three dots — the universal "grab to drag" affordance.
+export function GripIcon({ className }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width="14"
+      height="14"
+      aria-hidden="true"
+      className={className}
+      fill="currentColor"
+    >
+      <circle cx="6" cy="3.5" r="1.1" />
+      <circle cx="6" cy="8" r="1.1" />
+      <circle cx="6" cy="12.5" r="1.1" />
+      <circle cx="10" cy="3.5" r="1.1" />
+      <circle cx="10" cy="8" r="1.1" />
+      <circle cx="10" cy="12.5" r="1.1" />
+    </svg>
+  );
+}
