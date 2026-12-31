@@ -48,7 +48,7 @@ function Section({
       {isLoading && <p className="text-text-muted">Loading…</p>}
       {!isLoading && !!error && (
         <div className="flex items-center gap-2">
-          <p className="text-sm text-red-600" role="alert">
+          <p className="text-sm text-danger" role="alert">
             Could not load. Try again.
           </p>
           <Button variant="outline" size="sm" onClick={onRetry}>
@@ -129,9 +129,9 @@ export function DashboardPage() {
     return (
       <main className="min-h-screen bg-background px-4 py-10">
         <div className="mx-auto w-full max-w-2xl">
-          <h1 className="mb-6 text-xl font-semibold text-text">Dashboard</h1>
+          <h1 className="mb-6 font-display text-2xl font-semibold text-text">Dashboard</h1>
           <div className="flex items-center gap-2">
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-danger" role="alert">
               Could not load your workspaces. Try again.
             </p>
             <Button variant="outline" size="sm" onClick={() => void refetchWorkspaces()}>
@@ -147,7 +147,7 @@ export function DashboardPage() {
     return (
       <main className="min-h-screen bg-background px-4 py-10">
         <div className="mx-auto w-full max-w-2xl">
-          <h1 className="mb-6 text-xl font-semibold text-text">Dashboard</h1>
+          <h1 className="mb-6 font-display text-2xl font-semibold text-text">Dashboard</h1>
           <p className="text-text-muted">
             No workspaces yet —{' '}
             <Link to="/workspaces" className="text-accent underline">
@@ -170,7 +170,7 @@ export function DashboardPage() {
   return (
     <main className="min-h-screen bg-background px-4 py-10">
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
-        <h1 className="text-xl font-semibold text-text">Dashboard</h1>
+        <h1 className="font-display text-2xl font-semibold text-text">Dashboard</h1>
 
         <div className="flex items-center gap-3">
           <select
@@ -199,7 +199,7 @@ export function DashboardPage() {
             </Button>
           )}
           {createNoteError && (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-danger" role="alert">
               Could not create note. Try again.
             </p>
           )}

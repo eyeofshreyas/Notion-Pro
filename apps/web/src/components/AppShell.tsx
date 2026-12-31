@@ -16,7 +16,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-background">
       <header className="flex items-center justify-between border-b border-border bg-surface px-4 py-3">
         <nav className="flex items-center gap-4">
-          <Link to="/" className="font-medium text-text">
+          <Link to="/" className="font-display text-lg italic text-text">
             Notion Pro
           </Link>
           <Link to="/workspaces" className="text-sm text-text-muted hover:text-text">

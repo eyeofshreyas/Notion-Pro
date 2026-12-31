@@ -17,7 +17,7 @@ import { Button } from '../../components/ui/button';
 // inside it. An error `<p>` rendered from inside this component would sit
 // as a flex item in that row instead, squeezed next to the other buttons.
 // `onError` lets each host fold this failure into its own existing error
-// block, in the same place and the same text-red-600 convention its other
+// block, in the same place and the same text-danger convention its other
 // errors already use.
 export function AskAboutButton({
   workspaceId,

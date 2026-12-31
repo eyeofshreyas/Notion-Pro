@@ -94,7 +94,7 @@ export function NewConversationPicker({
 
           {!notesLoading && notesError && (
             <div className="flex items-center gap-2">
-              <p className="text-sm text-red-600">Could not load notes. Try again.</p>
+              <p className="text-sm text-danger">Could not load notes. Try again.</p>
               <Button variant="outline" size="sm" onClick={() => void refetchNotes()}>
                 Retry
               </Button>
@@ -103,7 +103,7 @@ export function NewConversationPicker({
 
           {!documentsLoading && documentsError && (
             <div className="flex items-center gap-2">
-              <p className="text-sm text-red-600">Could not load documents. Try again.</p>
+              <p className="text-sm text-danger">Could not load documents. Try again.</p>
               <Button variant="outline" size="sm" onClick={() => void refetchDocuments()}>
                 Retry
               </Button>
@@ -157,7 +157,7 @@ export function NewConversationPicker({
         </Button>
       </div>
       {createError && (
-        <p className="text-sm text-red-600">Could not start conversation. Try again.</p>
+        <p className="text-sm text-danger">Could not start conversation. Try again.</p>
       )}
     </div>
   );

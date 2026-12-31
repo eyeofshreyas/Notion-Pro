@@ -125,12 +125,12 @@ function WorkspaceRow({
       )}
 
       {renameError && (
-        <p className="text-sm text-red-600" role="alert">
+        <p className="text-sm text-danger" role="alert">
           Could not rename workspace. Try again.
         </p>
       )}
       {deleteError && (
-        <p className="text-sm text-red-600" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {isWorkspaceNotEmpty(deleteError)
             ? NOT_EMPTY_MESSAGE
             : 'Could not delete workspace. Try again.'}
@@ -166,7 +166,7 @@ export function WorkspacesPage() {
   return (
     <main className="min-h-screen bg-background px-4 py-10">
       <div className="mx-auto w-full max-w-2xl">
-        <h1 className="mb-6 text-xl font-semibold text-text">Workspaces</h1>
+        <h1 className="mb-6 font-display text-2xl font-semibold text-text">Workspaces</h1>
 
         <form
           onSubmit={handleCreate}
@@ -192,7 +192,7 @@ export function WorkspacesPage() {
           </div>
 
           {createError && (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-danger" role="alert">
               Could not create workspace. Try again.
             </p>
           )}

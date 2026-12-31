@@ -16,9 +16,14 @@ export default {
           soft: 'var(--accent-soft)',
         },
         border: 'var(--border)',
+        danger: 'var(--danger)',
       },
       borderRadius: {
         card: 'var(--radius-card)',
+      },
+      fontFamily: {
+        sans: ['"IBM Plex Sans"', 'system-ui', 'sans-serif'],
+        display: ['"Source Serif 4"', 'Georgia', 'serif'],
       },
     },
   },

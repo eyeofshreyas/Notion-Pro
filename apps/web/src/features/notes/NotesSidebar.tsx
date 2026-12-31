@@ -135,11 +135,11 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
         {isCreating ? 'Creating…' : '+ New page'}
       </Button>
 
-      {createError && <p className="text-sm text-red-600">Could not create page. Try again.</p>}
+      {createError && <p className="text-sm text-danger">Could not create page. Try again.</p>}
 
       {favorites.length > 0 && (
         <div className="flex flex-col gap-1">
-          <p className="px-2 text-xs font-semibold uppercase text-text-muted">Favorites</p>
+          <p className="font-display px-2 text-sm italic text-text-muted">Favorites</p>
           <ul className="flex flex-col gap-1">
             {favorites.map((note) => (
               <li key={note.id}>
@@ -158,7 +158,7 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
       {isLoading && <p className="px-2 text-sm text-text-muted">Loading…</p>}
 
       {!isLoading && error && (
-        <p className="px-2 text-sm text-red-600">Could not load pages. Try again.</p>
+        <p className="px-2 text-sm text-danger">Could not load pages. Try again.</p>
       )}
 
       {!isLoading && !error && roots.length === 0 && (

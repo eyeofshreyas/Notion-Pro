@@ -56,7 +56,7 @@ function ChatThreadRouteTestStub() {
 // `onError` — it's the host's job to render the error line wherever its own
 // layout calls for. This harness mirrors exactly how NoteEditorPage.tsx and
 // DocumentsPage.tsx wire it up (local `useState` + the same
-// text-red-600 convention), so the tests below exercise the real contract
+// text-danger convention), so the tests below exercise the real contract
 // instead of a feature AskAboutButton no longer owns.
 function Harness() {
   const [hasError, setHasError] = useState(false);
@@ -64,7 +64,7 @@ function Harness() {
     <>
       <AskAboutButton workspaceId="w1" sourceType="note" sourceId="n1" onError={setHasError} />
       {hasError && (
-        <p className="text-xs text-red-600">Could not start a conversation. Try again.</p>
+        <p className="text-xs text-danger">Could not start a conversation. Try again.</p>
       )}
     </>
   );

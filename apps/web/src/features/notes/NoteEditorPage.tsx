@@ -48,7 +48,7 @@ export function NoteEditorPage() {
   }
 
   if (error || !note) {
-    return <p className="text-sm text-red-600">Could not load note. Try again.</p>;
+    return <p className="text-sm text-danger">Could not load note. Try again.</p>;
   }
 
   // Keyed by note.id so switching notes remounts this form with fresh local
@@ -183,7 +183,7 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           aria-label="Note title"
-          className="border-none text-2xl font-semibold shadow-none focus-visible:ring-0"
+          className="font-display border-none text-2xl font-semibold shadow-none focus-visible:ring-0"
         />
         <div className="flex shrink-0 gap-2">
           {workspaceId && (
@@ -226,14 +226,14 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
       </div>
 
       {askAboutError && (
-        <p className="text-xs text-red-600">Could not start a conversation. Try again.</p>
+        <p className="text-xs text-danger">Could not start a conversation. Try again.</p>
       )}
       {favoriteError && (
-        <p className="text-xs text-red-600">Could not update favorite. Try again.</p>
+        <p className="text-xs text-danger">Could not update favorite. Try again.</p>
       )}
-      {archiveError && <p className="text-xs text-red-600">Could not archive note. Try again.</p>}
+      {archiveError && <p className="text-xs text-danger">Could not archive note. Try again.</p>}
       {trashError && (
-        <p className="text-xs text-red-600">Could not move note to trash. Try again.</p>
+        <p className="text-xs text-danger">Could not move note to trash. Try again.</p>
       )}
 
       <TagEditor
@@ -310,7 +310,7 @@ function TagEditor({
           {isSaving ? 'Saving…' : 'Add'}
         </Button>
       </form>
-      {error ? <p className="text-xs text-red-600">Could not update tags. Try again.</p> : null}
+      {error ? <p className="text-xs text-danger">Could not update tags. Try again.</p> : null}
     </div>
   );
 }
@@ -332,7 +332,7 @@ function SaveStatus({ status, error }: { status: AutosaveStatus; error: unknown 
   }
   if (status === 'error') {
     return (
-      <p className="text-xs text-red-600" role="alert">
+      <p className="text-xs text-danger" role="alert">
         {isNoteConflict(error) ? CONFLICT_MESSAGE : 'Could not save changes. Try again.'}
       </p>
     );
