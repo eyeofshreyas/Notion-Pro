@@ -25,9 +25,9 @@ export function LoginPage() {
     <main className="flex min-h-screen items-center justify-center bg-background px-4">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-sm rounded-card border border-border bg-surface p-6 shadow-sm"
+        className="w-full max-w-sm rounded-card border border-border bg-surface p-6"
       >
-        <h1 className="mb-6 text-xl font-semibold text-text">Log in</h1>
+        <h1 className="mb-6 font-display text-2xl font-semibold text-text">Log in</h1>
 
         <div className="mb-4 flex flex-col gap-2">
           <Label htmlFor="email">Email</Label>
@@ -54,7 +54,7 @@ export function LoginPage() {
         </div>
 
         {error && (
-          <p className="mb-4 text-sm text-red-600" role="alert">
+          <p className="mb-4 text-sm text-danger" role="alert">
             Could not log in. Check your email and password.
           </p>
         )}

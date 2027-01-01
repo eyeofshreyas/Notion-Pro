@@ -100,7 +100,7 @@ function DocumentRow({
             {statusText(doc)}
           </p>
           {doc.status === 'failed' && doc.processingError && (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-danger" role="alert">
               {doc.processingError}
             </p>
           )}
@@ -139,14 +139,14 @@ function DocumentRow({
         </div>
       </div>
       {askAboutFailed && (
-        <p className="text-sm text-red-600">Could not start a conversation. Try again.</p>
+        <p className="text-sm text-danger">Could not start a conversation. Try again.</p>
       )}
       {downloadFailed && (
-        <p className="text-sm text-red-600">Could not download document. Try again.</p>
+        <p className="text-sm text-danger">Could not download document. Try again.</p>
       )}
-      {deleteError && <p className="text-sm text-red-600">Could not delete document. Try again.</p>}
+      {deleteError && <p className="text-sm text-danger">Could not delete document. Try again.</p>}
       {reprocessError && (
-        <p className="text-sm text-red-600">Could not reprocess document. Try again.</p>
+        <p className="text-sm text-danger">Could not reprocess document. Try again.</p>
       )}
     </li>
   );
@@ -190,7 +190,7 @@ export function DocumentsPage({ workspaceId }: { workspaceId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-xl font-semibold text-text">Documents</h1>
+      <h1 className="font-display text-2xl font-semibold text-text">Documents</h1>
 
       <form
         onSubmit={(event) => void handleUpload(event)}
@@ -215,7 +215,7 @@ export function DocumentsPage({ workspaceId }: { workspaceId: string }) {
         </div>
 
         {uploadError && (
-          <p className="text-sm text-red-600">Could not upload document. Try again.</p>
+          <p className="text-sm text-danger">Could not upload document. Try again.</p>
         )}
 
         <Button type="submit" disabled={isUploading || !file}>
@@ -227,7 +227,7 @@ export function DocumentsPage({ workspaceId }: { workspaceId: string }) {
 
       {!isLoading && error && (
         <div className="flex items-center gap-2">
-          <p className="text-sm text-red-600">Could not load documents. Try again.</p>
+          <p className="text-sm text-danger">Could not load documents. Try again.</p>
           <Button variant="outline" size="sm" onClick={() => void refetch()}>
             Retry
           </Button>

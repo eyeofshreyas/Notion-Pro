@@ -1,4 +1,5 @@
 import { EditorContent, useEditor } from '@tiptap/react';
+import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import Link from '@tiptap/extension-link';
@@ -7,36 +8,16 @@ import { Table } from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
 import TableHeader from '@tiptap/extension-table-header';
 import TableCell from '@tiptap/extension-table-cell';
+import { isSafeLinkUri } from '../../lib/safeUri';
+import { SlashCommand } from './editor/slashCommand';
+import { BlockHoverControls } from './editor/BlockHoverControls';
+import { EditorToolbar } from './editor/EditorToolbar';
 
-// ADR 0009: only http(s), relative, and mailto links are allowed. Anything
-// else (notably javascript:/data:) is a stored-XSS vector once note content
-// is later rendered read-only elsewhere, so it's rejected before TipTap's
-// Link extension will ever attach it as an href — covers both `setLink`
-// calls and paste/autolink, not just one path in.
-const SAFE_LINK_PROTOCOLS = ['http:', 'https:', 'mailto:'];
-
-export function isSafeLinkUri(uri: string): boolean {
-  if (!uri) return true;
-  // A protocol-relative URL ("//evil.com") has no scheme of its own, so
-  // resolving it against our own origin below would inherit *our* http(s)
-  // protocol and pass — accepting an arbitrary cross-origin absolute URL
-  // under the "relative link" allowance ADR 0009 intends only for real
-  // same-origin paths. Reject it before resolution rather than let origin
-  // inheritance launder it into something that looks same-origin-relative.
-  if (uri.startsWith('//')) return false;
-  try {
-    // Resolve against the page's own origin so a real relative link (no
-    // scheme) comes back with http(s):, needing no separate "no scheme ->
-    // allow" branch. The WHATWG URL parser (same normalization real
-    // browsers use) strips tab/newline/carriage-return before scheme
-    // detection, so "java\tscript:alert(1)" still resolves to protocol
-    // "javascript:" here instead of slipping past a naive regex.
-    const parsed = new URL(uri, window.location.origin);
-    return SAFE_LINK_PROTOCOLS.includes(parsed.protocol);
-  } catch {
-    return false;
-  }
-}
+// Re-exported for backward compatibility — NoteEditor.test.tsx imports this
+// from here; the implementation itself now lives in lib/safeUri.ts so the
+// slash command's "Image" item can validate a URL the same way without a
+// circular import back into this file.
+export { isSafeLinkUri } from '../../lib/safeUri';
 
 export interface NoteEditorProps {
   content: Record<string, unknown>;
@@ -80,6 +61,10 @@ export function NoteEditor({ content, onChange, editable = true }: NoteEditorPro
       TableRow,
       TableHeader,
       TableCell,
+      // Pure UI/interaction extensions below — neither adds a node or mark,
+      // so ADR 0009's fixed extension set above is unchanged.
+      SlashCommand,
+      BlockHoverControls,
     ],
     content: normalizeContent(content),
     editable,
@@ -94,7 +79,16 @@ export function NoteEditor({ content, onChange, editable = true }: NoteEditorPro
   });
 
   return (
-    <div className="rounded-card border border-border bg-surface p-8">
+    // `data-note-editor-root` gives BlockHoverControls a stable element to
+    // anchor its absolutely-positioned buttons to — `EditorContent` inserts
+    // its own unstyled wrapper div around the actual ProseMirror root, so
+    // `view.dom.parentElement` lands on that div, not this one.
+    <div className="relative pl-16" data-note-editor-root>
+      {editor && (
+        <BubbleMenu editor={editor}>
+          <EditorToolbar editor={editor} />
+        </BubbleMenu>
+      )}
       <EditorContent editor={editor} />
     </div>
   );

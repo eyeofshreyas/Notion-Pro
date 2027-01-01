@@ -30,6 +30,7 @@ function note(overrides: Record<string, unknown> = {}) {
     workspaceId: 'ws-1',
     parentId: null,
     title: 'Trashed note',
+    icon: null,
     content: { type: 'doc', content: [] },
     plainText: '',
     tags: [],

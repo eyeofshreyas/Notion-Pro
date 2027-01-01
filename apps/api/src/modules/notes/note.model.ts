@@ -9,6 +9,7 @@ export interface INote {
   workspaceId: string;
   parentId: string | null;
   title: string;
+  icon: string | null;
   content: Record<string, unknown>;
   plainText: string;
   tags: string[];
@@ -25,6 +26,7 @@ const noteSchema = new Schema<INote>(
     workspaceId: { type: String, required: true },
     parentId: { type: String, default: null },
     title: { type: String },
+    icon: { type: String, default: null },
     content: { type: Schema.Types.Mixed, required: true },
     plainText: { type: String },
     tags: { type: [String], default: [] },

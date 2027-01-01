@@ -3,27 +3,40 @@
 @tailwind utilities;
 
 :root {
-  --background: #faf3ea;
-  --surface: #ffffff;
-  --text: #3a2f28;
-  --text-muted: #8a7a6c;
-  --accent: #c2714f;
-  --accent-soft: #fdece0;
-  --border: #f0e3d3;
-  --radius-card: 14px;
+  /* A reading-room palette, not a notes-app default: cool stone paper and a
+     banker's-lamp ink green, standing in for the "cite your own archive"
+     idea the product is built on. */
+  --background: #eceee5;
+  --surface: #f8f9f3;
+  --text: #1e2a22;
+  --text-muted: #5c6b5e;
+  --accent: #28513e;
+  --accent-soft: #dee8dc;
+  --border: #d7dac9;
+  --danger: #9c3b2e;
+  --radius-card: 6px;
 }
 
 body {
   background-color: var(--background);
   color: var(--text);
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
 }
 
 /* TipTap's content element (NoteEditor.tsx) ships with no typography of its
    own — plain contenteditable HTML looks like an empty void without this. */
 .note-prose {
-  font-size: 1rem;
-  line-height: 1.75;
+  font-family: 'Source Serif 4', Georgia, serif;
+  font-size: 1.125rem;
+  line-height: 1.8;
   color: var(--text);
+  max-width: 68ch;
+}
+
+.note-prose h1,
+.note-prose h2,
+.note-prose h3 {
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
 }
 
 .note-prose > * + * {

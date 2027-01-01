@@ -12,6 +12,7 @@ export interface NoteDTO {
   workspaceId: string;
   parentId: string | null;
   title: string;
+  icon: string | null;
   content: Record<string, unknown>;
   plainText: string;
   tags: string[];
@@ -56,6 +57,7 @@ function toDTO(doc: INote & { _id: Types.ObjectId }): NoteDTO {
     workspaceId: doc.workspaceId,
     parentId: doc.parentId,
     title: doc.title,
+    icon: doc.icon,
     content: doc.content,
     plainText: doc.plainText,
     tags: doc.tags,
@@ -226,6 +228,7 @@ export async function updateNote(
   noteId: string,
   input: {
     title?: string;
+    icon?: string | null;
     content?: Record<string, unknown>;
     contentVersion?: number;
     parentId?: string | null;
@@ -243,6 +246,7 @@ export async function updateNote(
 
   const set: Record<string, unknown> = {};
   if (input.title !== undefined) set.title = input.title;
+  if (input.icon !== undefined) set.icon = input.icon;
   if (input.tags !== undefined) set.tags = input.tags;
   if (input.parentId !== undefined) set.parentId = input.parentId;
 

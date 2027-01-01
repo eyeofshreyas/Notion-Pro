@@ -45,7 +45,7 @@ function TrashedNoteRow({
           {isLoading ? 'Restoring…' : 'Restore'}
         </Button>
       </div>
-      {error && <p className="text-sm text-red-600">Could not restore note. Try again.</p>}
+      {error && <p className="text-sm text-danger">Could not restore note. Try again.</p>}
     </li>
   );
 }
@@ -74,7 +74,7 @@ export function TrashView() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-xl font-semibold text-text">Trash</h1>
+      <h1 className="font-display text-2xl font-semibold text-text">Trash</h1>
 
       {isLoading && <p className="text-text-muted">Loading…</p>}
 

@@ -6,6 +6,7 @@ import {
 } from '../../services/conversationsApi';
 import type { AppDispatch } from '../../store/store';
 import { Button } from '../../components/ui/button';
+import { ChatIcon } from '../../components/icons';
 
 // Always a fresh single-source-scoped conversation — no picker, no "add to
 // existing conversation" option. A note/document row just needs the
@@ -17,7 +18,7 @@ import { Button } from '../../components/ui/button';
 // inside it. An error `<p>` rendered from inside this component would sit
 // as a flex item in that row instead, squeezed next to the other buttons.
 // `onError` lets each host fold this failure into its own existing error
-// block, in the same place and the same text-red-600 convention its other
+// block, in the same place and the same text-danger convention its other
 // errors already use.
 export function AskAboutButton({
   workspaceId,
@@ -57,8 +58,16 @@ export function AskAboutButton({
       size="sm"
       disabled={isLoading}
       onClick={() => void handleClick()}
+      className="gap-1.5"
     >
-      {isLoading ? 'Starting…' : '💬 Ask AI about this'}
+      {isLoading ? (
+        'Starting…'
+      ) : (
+        <>
+          <ChatIcon className="shrink-0" />
+          Ask AI about this
+        </>
+      )}
     </Button>
   );
 }

@@ -5,6 +5,7 @@ import { useListNotesQuery, useCreateNoteMutation, type NoteDTO } from '../../se
 import { useListDocumentsQuery, type DocumentDTO } from '../../services/documentsApi';
 import { useListConversationsQuery, type ConversationDTO } from '../../services/conversationsApi';
 import { Button } from '../../components/ui/button';
+import { ChatIcon, FolderIcon, PageIcon, StarIcon } from '../../components/icons';
 
 const MAX_ROWS = 5;
 
@@ -26,6 +27,7 @@ function documentStatusText(doc: DocumentDTO): string {
 }
 
 function Section({
+  icon,
   title,
   isLoading,
   error,
@@ -34,6 +36,7 @@ function Section({
   emptyMessage,
   children,
 }: {
+  icon: ReactNode;
   title: string;
   isLoading: boolean;
   error: unknown;
@@ -44,11 +47,14 @@ function Section({
 }) {
   return (
     <section className="flex flex-col gap-2 rounded-card border border-border bg-surface p-4">
-      <h2 className="font-medium text-text">{title}</h2>
+      <h2 className="flex items-center gap-1.5 font-medium text-text">
+        {icon}
+        <span>{title}</span>
+      </h2>
       {isLoading && <p className="text-text-muted">Loading…</p>}
       {!isLoading && !!error && (
         <div className="flex items-center gap-2">
-          <p className="text-sm text-red-600" role="alert">
+          <p className="text-sm text-danger" role="alert">
             Could not load. Try again.
           </p>
           <Button variant="outline" size="sm" onClick={onRetry}>
@@ -129,9 +135,9 @@ export function DashboardPage() {
     return (
       <main className="min-h-screen bg-background px-4 py-10">
         <div className="mx-auto w-full max-w-2xl">
-          <h1 className="mb-6 text-xl font-semibold text-text">Dashboard</h1>
+          <h1 className="mb-6 font-display text-2xl font-semibold text-text">Dashboard</h1>
           <div className="flex items-center gap-2">
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-danger" role="alert">
               Could not load your workspaces. Try again.
             </p>
             <Button variant="outline" size="sm" onClick={() => void refetchWorkspaces()}>
@@ -147,7 +153,7 @@ export function DashboardPage() {
     return (
       <main className="min-h-screen bg-background px-4 py-10">
         <div className="mx-auto w-full max-w-2xl">
-          <h1 className="mb-6 text-xl font-semibold text-text">Dashboard</h1>
+          <h1 className="mb-6 font-display text-2xl font-semibold text-text">Dashboard</h1>
           <p className="text-text-muted">
             No workspaces yet —{' '}
             <Link to="/workspaces" className="text-accent underline">
@@ -170,7 +176,7 @@ export function DashboardPage() {
   return (
     <main className="min-h-screen bg-background px-4 py-10">
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
-        <h1 className="text-xl font-semibold text-text">Dashboard</h1>
+        <h1 className="font-display text-2xl font-semibold text-text">Dashboard</h1>
 
         <div className="flex items-center gap-3">
           <select
@@ -199,7 +205,7 @@ export function DashboardPage() {
             </Button>
           )}
           {createNoteError && (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-danger" role="alert">
               Could not create note. Try again.
             </p>
           )}
@@ -207,6 +213,7 @@ export function DashboardPage() {
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Section
+            icon={<PageIcon className="shrink-0 text-text-muted" />}
             title="Recent notes"
             isLoading={workspacesLoading || recentNotesLoading}
             error={recentNotesError}
@@ -229,6 +236,7 @@ export function DashboardPage() {
           </Section>
 
           <Section
+            icon={<StarIcon className="shrink-0 text-text-muted" />}
             title="Favorites"
             isLoading={workspacesLoading || favoritesLoading}
             error={favoritesError}
@@ -251,6 +259,7 @@ export function DashboardPage() {
           </Section>
 
           <Section
+            icon={<FolderIcon className="shrink-0 text-text-muted" />}
             title="Recent documents"
             isLoading={workspacesLoading || documentsLoading}
             error={documentsError}
@@ -274,6 +283,7 @@ export function DashboardPage() {
           </Section>
 
           <Section
+            icon={<ChatIcon className="shrink-0 text-text-muted" />}
             title="Recent conversations"
             isLoading={workspacesLoading || conversationsLoading}
             error={conversationsError}

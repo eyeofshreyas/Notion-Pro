@@ -360,6 +360,27 @@ test('a tags/parentId-only update does not touch the index', async () => {
   expect(deleteSourceVectors).not.toHaveBeenCalled();
 });
 
+test('a new note has no icon, and updateNote can set and clear one', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const note = await createNote('user-A', { workspaceId: ws.id });
+  expect(note.icon).toBeNull();
+
+  const withIcon = await updateNote('user-A', note.id, { icon: '📚' });
+  expect(withIcon.icon).toBe('📚');
+
+  const cleared = await updateNote('user-A', note.id, { icon: null });
+  expect(cleared.icon).toBeNull();
+});
+
+test('an icon-only update does not touch the index', async () => {
+  const ws = await createWorkspace('user-A', { name: 'WS' });
+  const note = await createNote('user-A', { workspaceId: ws.id, content: someNonEmptyDoc });
+  vi.clearAllMocks();
+  await updateNote('user-A', note.id, { icon: '📚' });
+  expect(enqueueNoteIngest).not.toHaveBeenCalled();
+  expect(deleteSourceVectors).not.toHaveBeenCalled();
+});
+
 // Finding #3: a failed direct vector delete on trash must not lose the
 // failure silently — re-enqueueing routes the retry through the
 // note-ingest job's own BullMQ retry/backoff instead of leaving the

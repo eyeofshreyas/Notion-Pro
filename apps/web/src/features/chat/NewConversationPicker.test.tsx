@@ -41,6 +41,7 @@ function note(id: string, title: string) {
     workspaceId: 'w1',
     parentId: null,
     title,
+    icon: null,
     content: { type: 'doc', content: [] },
     plainText: '',
     tags: [],

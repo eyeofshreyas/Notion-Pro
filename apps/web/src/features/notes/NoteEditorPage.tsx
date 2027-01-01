@@ -1,10 +1,11 @@
-import { useRef, useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query/react';
 import type { ApiResponse } from '@notion-pro/shared-types';
 import {
   useGetNoteQuery,
+  useListNotesQuery,
   useUpdateNoteMutation,
   useToggleFavoriteMutation,
   useArchiveNoteMutation,
@@ -16,10 +17,30 @@ import { useAutosave, type AutosaveStatus } from '../../hooks/useAutosave';
 import type { AppDispatch } from '../../store/store';
 import { Input } from '../../components/ui/input';
 import { Button } from '../../components/ui/button';
+import { PageIcon, TagIcon } from '../../components/icons';
 import { AskAboutButton } from '../chat/AskAboutButton';
 import { NoteEditor } from './NoteEditor';
+import { NoteIconPicker } from './NoteIconPicker';
 
 const CONFLICT_MESSAGE = 'This page changed elsewhere — reload to continue editing';
+
+// Builds the chain from (but not including) the current note up to its
+// root ancestor, for a Notion-style breadcrumb above the title. A note
+// whose parent fell out of the active-status list (archived/trashed, no
+// cascade) just truncates the chain early rather than erroring.
+function buildAncestors(parentId: string | null, byId: Map<string, NoteDTO>): NoteDTO[] {
+  const chain: NoteDTO[] = [];
+  const seen = new Set<string>();
+  let currentId = parentId;
+  while (currentId && !seen.has(currentId)) {
+    const current = byId.get(currentId);
+    if (!current) break;
+    seen.add(currentId);
+    chain.unshift(current);
+    currentId = current.parentId;
+  }
+  return chain;
+}
 
 // A failed `updateNote(...).unwrap()` call throws RTK Query's own error
 // shape, not whatever `notesApi.ts`'s `unwrap()` throws internally — that
@@ -48,7 +69,7 @@ export function NoteEditorPage() {
   }
 
   if (error || !note) {
-    return <p className="text-sm text-red-600">Could not load note. Try again.</p>;
+    return <p className="text-sm text-danger">Could not load note. Try again.</p>;
   }
 
   // Keyed by note.id so switching notes remounts this form with fresh local
@@ -64,9 +85,45 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
 
   const [updateNote] = useUpdateNoteMutation();
   const [title, setTitle] = useState(note.title);
+  const [icon, setIcon] = useState(note.icon);
   const [content, setContent] = useState(note.content);
   const [tags, setTags] = useState(note.tags);
   const [isFavorite, setIsFavorite] = useState(note.isFavorite);
+
+  // Icon changes are discrete picks, not continuous typing, so they save
+  // immediately like the favorite toggle below rather than going through
+  // the title/content autosave debounce.
+  const [updateIcon, { isLoading: isSavingIcon, error: iconError }] = useUpdateNoteMutation();
+  async function handleIconChange(nextIcon: string | null) {
+    try {
+      const saved = await updateIcon({ id: note.id, icon: nextIcon }).unwrap();
+      setIcon(saved.icon);
+      refreshSidebarLists(dispatch, workspaceId);
+    } catch {
+      // `iconError` below surfaces the failure.
+    }
+  }
+
+  // Same query NotesSidebar already runs for this workspace — RTK Query
+  // dedupes identical args against its existing subscription, so this is a
+  // cache read in practice, not a second network round trip. Skipped
+  // whenever workspaceId isn't present (e.g. this component rendered
+  // outside its normal route) rather than firing with an empty id.
+  const { data: activeNotesData } = useListNotesQuery(
+    { workspaceId: workspaceId ?? '', status: 'active' },
+    { skip: !workspaceId },
+  );
+  const notesById = useMemo(() => {
+    const map = new Map<string, NoteDTO>();
+    for (const item of activeNotesData?.items ?? []) {
+      map.set(item.id, item);
+    }
+    return map;
+  }, [activeNotesData]);
+  const ancestors = useMemo(
+    () => buildAncestors(note.parentId, notesById),
+    [note.parentId, notesById],
+  );
 
   // Tracked locally rather than through the RTK Query cache: this form
   // already lives and dies with one note (remounted via the `key` above), so
@@ -178,12 +235,41 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {workspaceId && ancestors.length > 0 && (
+        <nav
+          aria-label="Breadcrumb"
+          className="flex flex-wrap items-center gap-1.5 text-sm text-text-muted"
+        >
+          {ancestors.map((ancestor, index) => (
+            <span key={ancestor.id} className="flex items-center gap-1.5">
+              {index > 0 && <span aria-hidden="true">/</span>}
+              <Link
+                to={`/workspaces/${workspaceId}/notes/${ancestor.id}`}
+                className="flex items-center gap-1 hover:text-text hover:underline"
+              >
+                {ancestor.icon ? (
+                  <span aria-hidden="true">{ancestor.icon}</span>
+                ) : (
+                  <PageIcon className="shrink-0" />
+                )}
+                {ancestor.title}
+              </Link>
+            </span>
+          ))}
+        </nav>
+      )}
+      <NoteIconPicker
+        icon={icon}
+        disabled={isSavingIcon}
+        onChange={(nextIcon) => void handleIconChange(nextIcon)}
+      />
+      {iconError && <p className="text-xs text-danger">Could not update icon. Try again.</p>}
       <div className="flex items-start justify-between gap-4">
         <Input
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           aria-label="Note title"
-          className="border-none text-2xl font-semibold shadow-none focus-visible:ring-0"
+          className="font-display border-none text-2xl font-semibold shadow-none focus-visible:ring-0"
         />
         <div className="flex shrink-0 gap-2">
           {workspaceId && (
@@ -226,14 +312,14 @@ function NoteEditorForm({ note }: { note: NoteDTO }) {
       </div>
 
       {askAboutError && (
-        <p className="text-xs text-red-600">Could not start a conversation. Try again.</p>
+        <p className="text-xs text-danger">Could not start a conversation. Try again.</p>
       )}
       {favoriteError && (
-        <p className="text-xs text-red-600">Could not update favorite. Try again.</p>
+        <p className="text-xs text-danger">Could not update favorite. Try again.</p>
       )}
-      {archiveError && <p className="text-xs text-red-600">Could not archive note. Try again.</p>}
+      {archiveError && <p className="text-xs text-danger">Could not archive note. Try again.</p>}
       {trashError && (
-        <p className="text-xs text-red-600">Could not move note to trash. Try again.</p>
+        <p className="text-xs text-danger">Could not move note to trash. Try again.</p>
       )}
 
       <TagEditor
@@ -275,13 +361,15 @@ function TagEditor({
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      {tags.length === 0 ? (
-        <p className="text-xs text-text-muted">No tags yet</p>
-      ) : (
-        <ul className="flex flex-wrap gap-2">
+    <div className="flex items-start gap-3 text-sm">
+      <div className="flex h-8 w-20 shrink-0 items-center gap-1.5 text-text-muted">
+        <TagIcon className="shrink-0" />
+        <span>Tags</span>
+      </div>
+      <div className="flex flex-1 flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {tags.map((tag) => (
-            <li
+            <span
               key={tag}
               className="inline-flex items-center gap-1 rounded-card bg-accent-soft px-2 py-1 text-xs text-text"
             >
@@ -294,23 +382,25 @@ function TagEditor({
               >
                 ×
               </button>
-            </li>
+            </span>
           ))}
-        </ul>
-      )}
-      <form onSubmit={handleAdd} className="flex items-center gap-2">
-        <Input
-          aria-label="Add tag"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder="Add a tag"
-          className="h-8 w-40 text-sm"
-        />
-        <Button type="submit" variant="outline" size="sm" disabled={isSaving}>
-          {isSaving ? 'Saving…' : 'Add'}
-        </Button>
-      </form>
-      {error ? <p className="text-xs text-red-600">Could not update tags. Try again.</p> : null}
+          <form onSubmit={handleAdd} className="flex items-center gap-2">
+            <Input
+              aria-label="Add tag"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder={tags.length === 0 ? 'No tags yet' : 'Add a tag'}
+              className="h-8 w-36 border-none bg-transparent px-1 text-sm shadow-none focus-visible:ring-0"
+            />
+            {draft && (
+              <Button type="submit" variant="outline" size="sm" disabled={isSaving}>
+                {isSaving ? 'Saving…' : 'Add'}
+              </Button>
+            )}
+          </form>
+        </div>
+        {error ? <p className="text-xs text-danger">Could not update tags. Try again.</p> : null}
+      </div>
     </div>
   );
 }
@@ -332,7 +422,7 @@ function SaveStatus({ status, error }: { status: AutosaveStatus; error: unknown 
   }
   if (status === 'error') {
     return (
-      <p className="text-xs text-red-600" role="alert">
+      <p className="text-xs text-danger" role="alert">
         {isNoteConflict(error) ? CONFLICT_MESSAGE : 'Could not save changes. Try again.'}
       </p>
     );

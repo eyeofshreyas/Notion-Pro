@@ -57,7 +57,7 @@ function ConversationRow({
         </Button>
       </div>
       {deleteError && (
-        <p className="text-xs text-red-600">Could not delete conversation. Try again.</p>
+        <p className="text-xs text-danger">Could not delete conversation. Try again.</p>
       )}
     </li>
   );
@@ -113,7 +113,7 @@ export function ConversationList({ workspaceId }: { workspaceId: string }) {
 
       {!isLoading && error && (
         <div className="flex items-center gap-2">
-          <p className="text-sm text-red-600">Could not load conversations. Try again.</p>
+          <p className="text-sm text-danger">Could not load conversations. Try again.</p>
           <Button variant="outline" size="sm" onClick={() => void refetch()}>
             Retry
           </Button>

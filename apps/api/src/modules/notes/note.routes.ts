@@ -48,6 +48,9 @@ const listQuerySchema = z
 const updateNoteSchema = z
   .object({
     title: z.string().optional(),
+    // A single emoji, so a generous cap rather than an exact length — a
+    // ZWJ sequence (e.g. a family emoji) is several codepoints long.
+    icon: z.string().max(32).nullable().optional(),
     content: z.record(z.string(), z.unknown()).optional(),
     contentVersion: z.number().int().optional(),
     parentId: z.string().nullable().optional(),

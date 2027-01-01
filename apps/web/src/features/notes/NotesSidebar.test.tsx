@@ -30,6 +30,7 @@ function note(id: string, title: string, parentId: string | null) {
     workspaceId: 'ws-1',
     parentId,
     title,
+    icon: null,
     content: { type: 'doc', content: [] },
     plainText: '',
     tags: [],

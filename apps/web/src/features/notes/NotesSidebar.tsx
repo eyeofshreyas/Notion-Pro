@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useListNotesQuery, useCreateNoteMutation, type NoteDTO } from '../../services/notesApi';
 import { Button } from '../../components/ui/button';
+import { ChatIcon, FolderIcon, PageIcon, TrashIcon } from '../../components/icons';
 
 // Absolute paths rather than relative `<Link to={note.id}>`: NotesSidebar is
 // rendered once, inside NotesLayout, which is itself the element for the
@@ -24,40 +25,73 @@ function buildChildrenMap(items: NoteDTO[]): Map<string, NoteDTO[]> {
   return map;
 }
 
+// A note's own custom icon when it has one, else the generic page glyph —
+// every row needs one or the other, never neither.
+function NoteGlyph({ icon }: { icon: string | null }) {
+  return icon ? (
+    <span aria-hidden="true" className="shrink-0 text-xs leading-none">
+      {icon}
+    </span>
+  ) : (
+    <PageIcon className="shrink-0 text-text-muted" />
+  );
+}
+
 function NoteTreeItem({
   note,
   workspaceId,
   childrenMap,
   onCreateChild,
   isCreatingChild,
+  collapsed,
+  onToggleCollapsed,
 }: {
   note: NoteDTO;
   workspaceId: string;
   childrenMap: Map<string, NoteDTO[]>;
   onCreateChild: (parentId: string) => void;
   isCreatingChild: boolean;
+  collapsed: Set<string>;
+  onToggleCollapsed: (noteId: string) => void;
 }) {
   const children = childrenMap.get(note.id) ?? [];
+  const hasChildren = children.length > 0;
+  const isCollapsed = collapsed.has(note.id);
   return (
     <li>
-      <div className="flex items-center gap-1">
+      <div className="group flex items-center gap-1">
+        <button
+          type="button"
+          aria-label={isCollapsed ? `Expand ${note.title}` : `Collapse ${note.title}`}
+          aria-hidden={!hasChildren}
+          tabIndex={hasChildren ? 0 : -1}
+          onClick={() => onToggleCollapsed(note.id)}
+          className={`flex h-5 w-4 shrink-0 items-center justify-center text-[10px] text-text-muted ${
+            hasChildren
+              ? 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100'
+              : 'invisible'
+          }`}
+        >
+          {isCollapsed ? '▸' : '▾'}
+        </button>
         <Link
           to={noteHref(workspaceId, note.id)}
-          className="block flex-1 rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft"
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-card px-1 py-1 text-sm text-text hover:bg-accent-soft"
         >
-          {note.title}
+          <NoteGlyph icon={note.icon} />
+          <span className="truncate">{note.title}</span>
         </Link>
         <button
           type="button"
           aria-label={`New sub-page under ${note.title}`}
           disabled={isCreatingChild}
           onClick={() => onCreateChild(note.id)}
-          className="rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text disabled:opacity-50"
+          className="rounded-card px-2 py-1 text-sm text-text-muted opacity-0 hover:bg-accent-soft hover:text-text focus-visible:opacity-100 disabled:opacity-50 group-hover:opacity-100"
         >
           +
         </button>
       </div>
-      {children.length > 0 && (
+      {hasChildren && !isCollapsed && (
         <ul className="ml-4 flex flex-col gap-1">
           {children.map((child) => (
             <NoteTreeItem
@@ -67,6 +101,8 @@ function NoteTreeItem({
               childrenMap={childrenMap}
               onCreateChild={onCreateChild}
               isCreatingChild={isCreatingChild}
+              collapsed={collapsed}
+              onToggleCollapsed={onToggleCollapsed}
             />
           ))}
         </ul>
@@ -88,6 +124,22 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
   const { data: favoritesData } = useListNotesQuery({ workspaceId, isFavorite: true });
   const [createNote, { isLoading: isCreating, error: createError }] = useCreateNoteMutation();
   const navigate = useNavigate();
+
+  // Every note starts expanded — only collapsing is tracked, so a freshly
+  // created sub-page is visible under its parent without needing to also
+  // seed this set on create.
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  function toggleCollapsed(noteId: string) {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(noteId)) {
+        next.delete(noteId);
+      } else {
+        next.add(noteId);
+      }
+      return next;
+    });
+  }
 
   const childrenMap = useMemo(() => buildChildrenMap(data?.items ?? []), [data]);
   const roots = useMemo(() => {
@@ -135,19 +187,20 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
         {isCreating ? 'Creating…' : '+ New page'}
       </Button>
 
-      {createError && <p className="text-sm text-red-600">Could not create page. Try again.</p>}
+      {createError && <p className="text-sm text-danger">Could not create page. Try again.</p>}
 
       {favorites.length > 0 && (
         <div className="flex flex-col gap-1">
-          <p className="px-2 text-xs font-semibold uppercase text-text-muted">Favorites</p>
+          <p className="font-display px-2 text-sm italic text-text-muted">Favorites</p>
           <ul className="flex flex-col gap-1">
             {favorites.map((note) => (
               <li key={note.id}>
                 <Link
                   to={noteHref(workspaceId, note.id)}
-                  className="block rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft"
+                  className="flex items-center gap-1.5 rounded-card px-2 py-1 text-sm text-text hover:bg-accent-soft"
                 >
-                  {note.title}
+                  <NoteGlyph icon={note.icon} />
+                  <span className="truncate">{note.title}</span>
                 </Link>
               </li>
             ))}
@@ -158,7 +211,7 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
       {isLoading && <p className="px-2 text-sm text-text-muted">Loading…</p>}
 
       {!isLoading && error && (
-        <p className="px-2 text-sm text-red-600">Could not load pages. Try again.</p>
+        <p className="px-2 text-sm text-danger">Could not load pages. Try again.</p>
       )}
 
       {!isLoading && !error && roots.length === 0 && (
@@ -174,6 +227,8 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
             childrenMap={childrenMap}
             onCreateChild={(parentId) => void createAndNavigate(parentId)}
             isCreatingChild={isCreating}
+            collapsed={collapsed}
+            onToggleCollapsed={toggleCollapsed}
           />
         ))}
       </ul>
@@ -181,21 +236,24 @@ export function NotesSidebar({ workspaceId }: { workspaceId: string }) {
       <div className="mt-auto flex flex-col gap-1">
         <Link
           to={`/workspaces/${workspaceId}/chat`}
-          className="rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
+          className="flex items-center gap-1.5 rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
         >
-          Chat
+          <ChatIcon className="shrink-0" />
+          <span>Chat</span>
         </Link>
         <Link
           to={`/workspaces/${workspaceId}/documents`}
-          className="rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
+          className="flex items-center gap-1.5 rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
         >
-          Documents
+          <FolderIcon className="shrink-0" />
+          <span>Documents</span>
         </Link>
         <Link
           to={`/workspaces/${workspaceId}/trash`}
-          className="rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
+          className="flex items-center gap-1.5 rounded-card px-2 py-1 text-sm text-text-muted hover:bg-accent-soft hover:text-text"
         >
-          Trash
+          <TrashIcon className="shrink-0" />
+          <span>Trash</span>
         </Link>
       </div>
     </nav>

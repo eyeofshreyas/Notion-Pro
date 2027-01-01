@@ -35,6 +35,7 @@ function note(overrides: Record<string, unknown> = {}) {
     workspaceId: 'workspace-1',
     parentId: null,
     title: 'My note',
+    icon: null,
     content: DOC_WITH_HELLO,
     plainText: 'Hello',
     tags: [],
@@ -318,7 +319,7 @@ test('renders the Ask AI about this shortcut for the loaded note', async () => {
     </Provider>,
   );
 
-  expect(await screen.findByRole('button', { name: '💬 Ask AI about this' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Ask AI about this' })).toBeInTheDocument();
 });
 
 test('shows an inline error below the button row when starting a conversation fails, without navigating', async () => {
@@ -354,7 +355,7 @@ test('shows an inline error below the button row when starting a conversation fa
     </Provider>,
   );
 
-  const askButton = await screen.findByRole('button', { name: '💬 Ask AI about this' });
+  const askButton = await screen.findByRole('button', { name: 'Ask AI about this' });
   fireEvent.click(askButton);
 
   const errorMessage = await screen.findByText('Could not start a conversation. Try again.');
@@ -395,6 +396,44 @@ test('toggles the favorite star and reflects the saved state', async () => {
   await waitFor(() => {
     expect(screen.getByRole('button', { name: '★ Favorited' })).toBeInTheDocument();
   });
+});
+
+test('picking an icon from the picker saves it and reflects the saved state', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? 'GET')
+      ).toUpperCase();
+
+      if (url.includes('/notes/note-1') && method === 'GET') {
+        return jsonResponse(200, { success: true, data: note({ icon: null }) });
+      }
+      if (url.includes('/notes/note-1') && method === 'PATCH') {
+        const body = await readJsonBody(input, init);
+        return jsonResponse(200, {
+          success: true,
+          data: note({ icon: (body as { icon: string }).icon }),
+        });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }),
+  );
+
+  renderPage();
+
+  const addIconButton = await screen.findByRole('button', { name: 'Add page icon' });
+  fireEvent.click(addIconButton);
+
+  const bookChoice = await screen.findByRole('button', { name: 'Use 📚 as the page icon' });
+  fireEvent.click(bookChoice);
+
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Change page icon' })).toHaveTextContent('📚');
+  });
+  // The picker closes after a pick instead of staying open.
+  expect(screen.queryByRole('button', { name: 'Use 📚 as the page icon' })).not.toBeInTheDocument();
 });
 
 test('archiving a note navigates back to the workspace root', async () => {

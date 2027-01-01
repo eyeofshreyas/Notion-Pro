@@ -117,7 +117,7 @@ export function ChatThreadPage({
   // successful send) fails; RTK Query keeps the stale `data` around
   // alongside the new `error` rather than clearing it.
   if (!data) {
-    return <p className="text-sm text-red-600">Could not load conversation. Try again.</p>;
+    return <p className="text-sm text-danger">Could not load conversation. Try again.</p>;
   }
 
   const isBusy = sendState.status === 'pending';
@@ -149,7 +149,7 @@ export function ChatThreadPage({
             )}
             {sendState.status === 'error' && (
               <div className="flex items-center gap-2">
-                <p className="text-sm text-red-600" role="alert">
+                <p className="text-sm text-danger" role="alert">
                   Could not get a response. Try again.
                 </p>
                 <Button
